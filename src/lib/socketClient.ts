@@ -19,14 +19,19 @@ const listeners = new Set<LocationCallback>();
 
 /**
  * Determine WebSocket server URL
- * Trims '/api' suffix if NEXT_PUBLIC_API_URL includes it, since Socket.io connects to root.
+ * Prefers NEXT_PUBLIC_SOCKET_URL if configured, otherwise trims '/api' suffix from NEXT_PUBLIC_API_URL,
+ * falling back to http://localhost:3001 for local development.
  */
 export function getSocketUrl(): string {
-  const envUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!envUrl || envUrl.trim() === '') {
-    return 'http://localhost:3001';
+  const socketEnv = process.env.NEXT_PUBLIC_SOCKET_URL?.trim();
+  if (socketEnv) {
+    return socketEnv.replace(/\/+$/, '');
   }
-  return envUrl.replace(/\/api\/?$/, '');
+  const apiEnv = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (apiEnv) {
+    return apiEnv.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+  }
+  return 'http://localhost:3001';
 }
 
 /**

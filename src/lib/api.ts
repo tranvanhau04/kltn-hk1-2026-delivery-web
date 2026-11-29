@@ -3,9 +3,10 @@
  * Connects to NestJS backend on localhost:3001
  */
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.trim() !== '')
-  ? process.env.NEXT_PUBLIC_API_URL
-  : 'http://localhost:3001/api';
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.trim() !== ''
+    ? process.env.NEXT_PUBLIC_API_URL.trim().replace(/\/+$/, '')
+    : 'http://localhost:3001/api';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

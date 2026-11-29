@@ -209,7 +209,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           persistAuth(token, parsedUser);
         } else if (token && !savedUser) {
           // Token exists, fetch profile from backend
-          const apiUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api') + '/auth/profile';
+          const apiBase = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3001/api').replace(/\/+$/, '');
+          const apiUrl = `${apiBase}/auth/profile`;
           const res = await fetch(apiUrl, {
             headers: { Authorization: `Bearer ${token}` },
           });
@@ -243,7 +244,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     try {
-      const apiUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api') + '/auth/login';
+      const apiBase = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3001/api').replace(/\/+$/, '');
+      const apiUrl = `${apiBase}/auth/login`;
       const res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
