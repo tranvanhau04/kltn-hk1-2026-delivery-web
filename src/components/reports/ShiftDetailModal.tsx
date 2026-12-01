@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   User,
@@ -208,14 +209,25 @@ export default function ShiftDetailModal({
 
   // Đóng khi bấm ESC
   useEffect(() => {
+    if (!shiftId) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  }, [shiftId, onClose]);
 
-  if (!shiftId) return null;
+  // Khóa cuộn nền khi modal mở và khôi phục khi đóng
+  useEffect(() => {
+    if (!shiftId || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [shiftId]);
+
+  if (!shiftId || typeof document === 'undefined') return null;
 
   const isReconciled = !!detail?.reconciledAt;
 
@@ -228,10 +240,10 @@ export default function ShiftDetailModal({
       ? Math.round((detail.route.deliveredCount / detail.route.totalOrders) * 100)
       : 0;
 
-  return (
+  return createPortal(
     // Backdrop
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -484,6 +496,7 @@ export default function ShiftDetailModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
