@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import {
   Map, Plus, Trash2, AlertTriangle, X, Users,
   RefreshCw, AlertCircle, Loader2, Compass, CheckCircle2,
 } from 'lucide-react';
-import { Modal } from '@/components/common/Modal';
 import { cn } from '@/lib/utils';
 import {
   fetchZones, assignDriversToZone, unassignDriverFromZone, fetchDrivers, deleteZone,
@@ -218,15 +218,114 @@ function NewZoneModal({
 }: NewZoneModalProps) {
   const hasBoundary = !!boundaryGeoJson;
 
-  return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      title="Tạo khu vực mới"
-      subtitle="Khoanh vùng ô vuông GeoJSON trực tiếp trên bản đồ"
-      size="md"
-      footer={
-        <>
+  // Close on ESC
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  // Lock body scroll while open
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-lg max-h-[90vh] bg-white rounded-lg border border-slate-200 shadow-lg flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="flex items-start justify-between px-6 py-4 border-b border-slate-200 shrink-0">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Tạo khu vực mới</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Khoanh vùng ô vuông GeoJSON trực tiếp trên bản đồ
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="ml-4 flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+            aria-label="Đóng"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-500 text-gray-700 mb-1.5">Tên khu vực *</label>
+              <input
+                value={name}
+                onChange={(e) => onNameChange(e.target.value)}
+                placeholder="VD: Khu vực Tân Bình / Tân Phú"
+                className="input-base"
+                id="zone-name"
+                autoFocus
+              />
+            </div>
+
+            {/* Boundary Selection */}
+            <div className="p-4 bg-slate-50 rounded-lg border border-slate-200/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                  <Compass size={14} className="text-slate-600" />
+                  Khoanh vùng bản đồ:
+                </span>
+                {hasBoundary ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                    <CheckCircle2 size={12} className="text-emerald-600" /> Đã khoanh vùng (4 tọa độ góc)
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
+                    Chưa khoanh vùng
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onStartDraw}
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-md text-xs font-medium transition-colors"
+                  id="btn-modal-draw-zone"
+                >
+                  {hasBoundary ? 'Vẽ lại khoanh vùng trên bản đồ' : 'Vẽ khoanh vùng trên bản đồ'}
+                </button>
+                {hasBoundary && (
+                  <button
+                    type="button"
+                    onClick={onClearBoundary}
+                    className="px-3 py-2 bg-white hover:bg-red-50 text-[#D92D20] border border-red-200 rounded-md text-xs font-medium transition-colors"
+                  >
+                    Xóa
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Nhấn &quot;Vẽ khoanh vùng trên bản đồ&quot; để ẩn tạm form, sau đó nhấn giữ chuột trái và kéo một ô vuông trên bản đồ. Tọa độ 4 góc sẽ tự động lưu vào khu vực.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/50 shrink-0 flex justify-end gap-2.5">
           <button onClick={onClose} className="btn-secondary">Hủy</button>
           <button
             onClick={() => {
@@ -241,66 +340,10 @@ function NewZoneModal({
             {loading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
             Tạo khu vực
           </button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm font-500 text-gray-700 mb-1.5">Tên khu vực *</label>
-          <input
-            value={name}
-            onChange={(e) => onNameChange(e.target.value)}
-            placeholder="VD: Khu vực Tân Bình / Tân Phú"
-            className="input-base"
-            id="zone-name"
-            autoFocus
-          />
-        </div>
-
-        {/* Boundary Selection */}
-        <div className="p-4 bg-slate-50 rounded-lg border border-slate-200/80 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-              <Compass size={14} className="text-slate-600" />
-              Khoanh vùng bản đồ:
-            </span>
-            {hasBoundary ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                <CheckCircle2 size={12} className="text-emerald-600" /> Đã khoanh vùng (4 tọa độ góc)
-              </span>
-            ) : (
-              <span className="text-xs text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
-                Chưa khoanh vùng
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onStartDraw}
-              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-md text-xs font-medium transition-colors"
-              id="btn-modal-draw-zone"
-            >
-              {hasBoundary ? 'Vẽ lại khoanh vùng trên bản đồ' : 'Vẽ khoanh vùng trên bản đồ'}
-            </button>
-            {hasBoundary && (
-              <button
-                type="button"
-                onClick={onClearBoundary}
-                className="px-3 py-2 bg-white hover:bg-red-50 text-[#D92D20] border border-red-200 rounded-md text-xs font-medium transition-colors"
-              >
-                Xóa
-              </button>
-            )}
-          </div>
-
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            Nhấn &quot;Vẽ khoanh vùng trên bản đồ&quot; để ẩn tạm form, sau đó nhấn giữ chuột trái và kéo một ô vuông trên bản đồ. Tọa độ 4 góc sẽ tự động lưu vào khu vực.
-          </p>
         </div>
       </div>
-    </Modal>
+    </div>,
+    document.body,
   );
 }
 
@@ -621,7 +664,7 @@ function ZonesPage() {
         </div>
 
         {/* Leaflet Map */}
-        <div className="flex-1 relative">
+        <div className="flex-1 relative z-0 isolate">
           <ZoneMapView
             zone={selectedZone}
             allZones={zones}

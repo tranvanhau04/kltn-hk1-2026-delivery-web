@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Users, Check, X, Loader2, Truck, AlertCircle, UserCheck } from 'lucide-react';
 import type { ApiZone } from '@/lib/api';
 import type { Driver } from '@/types/domain';
@@ -121,11 +122,33 @@ export default function DriverAssignmentModal({
     CRITICAL: 'bg-red-50 text-red-700 border-red-200',
   };
 
-  return (
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="relative w-full max-w-2xl bg-white rounded-lg border border-slate-200 shadow-lg overflow-hidden flex flex-col max-h-[88vh]" style={{ zIndex: 10000 }}>
+      <div className="relative w-full max-w-2xl bg-white rounded-lg border border-slate-200 shadow-lg overflow-hidden flex flex-col max-h-[88vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -329,6 +352,7 @@ export default function DriverAssignmentModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
