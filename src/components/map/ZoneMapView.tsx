@@ -247,7 +247,7 @@ export default function ZoneMapView({
       : 'text-green-700 bg-green-50 border-green-200';
 
   return (
-    <div className="relative h-full w-full select-none">
+    <div className="relative z-0 isolate h-full w-full select-none">
       <MapContainer center={center} zoom={13} style={{ height: '100%', width: '100%' }}>
         <TileLayer
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
