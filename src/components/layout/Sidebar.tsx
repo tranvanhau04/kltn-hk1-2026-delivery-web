@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Package, Truck, Users, Map,
   BarChart2, Route, Navigation, Settings, HelpCircle,
-  LogOut, Plus, Zap, PackageCheck, Warehouse,
+  LogOut, Plus, Zap, PackageCheck, Warehouse, Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
@@ -27,6 +27,7 @@ const navItems: NavItem[] = [
   { label: 'Tài xế', href: '/drivers', icon: <Truck size={18} /> },
   { label: 'Theo dõi thực time', href: '/tracking', icon: <Navigation size={18} /> },
   { label: 'Báo cáo', href: '/reports', icon: <BarChart2 size={18} /> },
+  { label: 'Tài chính COD', href: '/dashboard/finance', icon: <Wallet size={18} /> },
   { label: 'Khu vực', href: '/zones', icon: <Map size={18} /> },
   { label: 'Người dùng', href: '/users', icon: <Users size={18} /> },
 ];
@@ -42,7 +43,7 @@ export function Sidebar() {
   };
 
   const visibleNavItems = navItems.filter((item) => {
-    if (item.href === '/users') {
+    if (item.href === '/users' || item.href === '/dashboard/finance') {
       return currentUser?.role === 'ADMIN';
     }
     return true;
@@ -79,7 +80,10 @@ export function Sidebar() {
       <nav className="flex-1 px-3 py-2 overflow-y-auto space-y-0.5">
         <p className="px-2.5 pb-1.5 pt-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Điều hành</p>
         {visibleNavItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+          const isActive =
+            item.href === '/dashboard'
+              ? pathname === '/dashboard'
+              : pathname === item.href || pathname.startsWith(item.href + '/');
           return (
             <Link
               key={item.href}

@@ -14,12 +14,14 @@ import {
   Menu,
   X,
   Calculator,
+  Wallet,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 const PORTAL_NAV = [
   { href: '/portal/orders', label: 'Đơn hàng của tôi', icon: Package },
   { href: '/portal/create-order', label: 'Tạo đơn giao hàng', icon: PlusCircle },
+  { href: '/portal/finance', label: 'Tài chính & COD', icon: Wallet },
   { href: '/portal/addresses', label: 'Sổ địa chỉ', icon: MapPin },
   { href: '/portal/profile', label: 'Hồ sơ tài khoản', icon: UserIcon },
 ];
@@ -111,7 +113,8 @@ export function CustomerPortalShell({ children }: { children: React.ReactNode })
               const Icon = item.icon;
               const active =
                 pathname === item.href ||
-                (item.href === '/portal/orders' && pathname?.startsWith('/portal/orders/'));
+                (item.href === '/portal/orders' && pathname?.startsWith('/portal/orders/')) ||
+                (item.href === '/portal/finance' && pathname?.startsWith('/portal/finance/'));
               return (
                 <Link
                   key={item.href}

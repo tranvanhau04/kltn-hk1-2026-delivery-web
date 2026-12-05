@@ -11,8 +11,15 @@ import { useApp } from '@/context/AppContext';
 import { formatTime } from '@/lib/utils';
 
 const PAGE_TITLES: Record<string, { title: string; breadcrumb: string[] }> = {
-  '/dashboard':  { title: 'Tổng quan',              breadcrumb: ['Trang chủ'] },
+  '/dashboard': { title: 'Tổng quan', breadcrumb: ['Trang chủ'] },
+  '/dashboard/finance': { title: 'Tài chính COD', breadcrumb: ['Trang chủ', 'Tài chính COD'] },
+  '/dashboard/finance/payouts': { title: 'Phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Phiếu chi'] },
+  '/dashboard/finance/payouts/create': { title: 'Tạo phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Tạo phiếu chi'] },
+  '/dashboard/finance/debts': { title: 'Công nợ Shop', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Công nợ Shop'] },
+  '/dashboard/finance/settlements': { title: 'Lịch sử đối soát COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Lịch sử đối soát'] },
   '/orders':     { title: 'Quản lý đơn hàng',       breadcrumb: ['Trang chủ', 'Đơn hàng'] },
+  '/pickups':    { title: 'Quản lý lấy hàng',       breadcrumb: ['Trang chủ', 'Lấy hàng'] },
+  '/hub-intake': { title: 'Nhập kho Hub',           breadcrumb: ['Trang chủ', 'Nhập kho Hub'] },
   '/drivers':    { title: 'Quản lý tài xế',         breadcrumb: ['Trang chủ', 'Tài xế'] },
   '/users':      { title: 'Quản lý người dùng',     breadcrumb: ['Trang chủ', 'Người dùng'] },
   '/vrp':        { title: 'Tối ưu hóa tuyến đường', breadcrumb: ['Trang chủ', 'VRP'] },
@@ -46,7 +53,11 @@ export function Header() {
   const notifsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const pageInfo = PAGE_TITLES[pathname] ?? { title: 'Dashboard', breadcrumb: ['Trang chủ'] };
+  const pageInfo =
+    PAGE_TITLES[pathname] ??
+    (pathname.startsWith('/dashboard/finance/payouts/')
+      ? { title: 'Chi tiết phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Chi tiết phiếu chi'] }
+      : { title: 'Dashboard', breadcrumb: ['Trang chủ'] });
 
   // Close dropdowns on outside click
   useEffect(() => {
