@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Package, Truck, Users, Map,
   BarChart2, Route, Navigation, Settings, HelpCircle,
-  LogOut, Plus, Zap,
+  LogOut, Plus, Zap, PackageCheck, Warehouse,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
@@ -21,12 +21,14 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: 'Tổng quan', href: '/dashboard', icon: <LayoutDashboard size={18} /> },
   { label: 'Đơn hàng', href: '/orders', icon: <Package size={18} /> },
-  { label: 'Tài xế', href: '/drivers', icon: <Truck size={18} /> },
-  { label: 'Người dùng', href: '/users', icon: <Users size={18} /> },
+  { label: 'Lấy hàng', href: '/pickups', icon: <PackageCheck size={18} /> },
+  { label: 'Nhập kho Hub', href: '/hub-intake', icon: <Warehouse size={18} /> },
   { label: 'VRP / Tối ưu tuyến', href: '/vrp', icon: <Route size={18} /> },
+  { label: 'Tài xế', href: '/drivers', icon: <Truck size={18} /> },
   { label: 'Theo dõi thực time', href: '/tracking', icon: <Navigation size={18} /> },
   { label: 'Báo cáo', href: '/reports', icon: <BarChart2 size={18} /> },
   { label: 'Khu vực', href: '/zones', icon: <Map size={18} /> },
+  { label: 'Người dùng', href: '/users', icon: <Users size={18} /> },
 ];
 
 export function Sidebar() {

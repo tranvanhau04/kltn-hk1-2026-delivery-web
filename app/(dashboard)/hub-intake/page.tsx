@@ -1,0 +1,973 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowRight,
+  Barcode,
+  CheckCircle2,
+  Package,
+  RefreshCw,
+  Route,
+  ScanLine,
+  Search,
+  Truck,
+  Warehouse,
+  X,
+} from 'lucide-react';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { useToast } from '@/context/ToastContext';
+import { ApiDepot, ApiZone, fetchDepots, fetchZones } from '@/lib/api';
+import {
+  ApiError,
+  fetchHubPendingInbound,
+  HubDropOffOrderItem,
+  HubInboundTaskItem,
+  HubLookupResponse,
+  HubSortingOrderItem,
+  lookupHubOrder,
+  scanHubInbound,
+  sortHubOrderReady,
+} from '@/lib/operationsApi';
+import { formatCurrency } from '@/lib/utils';
+
+type ActiveTab = 'inbound' | 'sorting';
+
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export default function HubIntakePage() {
+  const toast = useToast();
+  const [activeTab, setActiveTab] = useState<ActiveTab>('inbound');
+
+  // Reference datasets
+  const [depots, setDepots] = useState<ApiDepot[]>([]);
+  const [zones, setZones] = useState<ApiZone[]>([]);
+
+  // Active Hub workspace filter
+  const [selectedHubId, setSelectedHubId] = useState('');
+  const [searchFilter, setSearchFilter] = useState('');
+
+  // Lists
+  const [inboundTasks, setInboundTasks] = useState<HubInboundTaskItem[]>([]);
+  const [dropOffOrders, setDropOffOrders] = useState<HubDropOffOrderItem[]>([]);
+  const [sortingOrders, setSortingOrders] = useState<HubSortingOrderItem[]>([]);
+  const [summary, setSummary] = useState({
+    pendingInboundCount: 0,
+    pendingDropOffCount: 0,
+    atHubSortingCount: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Quick waybill scan/lookup bar
+  const [scanCode, setScanCode] = useState('');
+  const [lookupResult, setLookupResult] = useState<HubLookupResponse | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [isLookingUp, setIsLookingUp] = useState(false);
+
+  // Confirm Inbound Modal
+  const [inboundModalTarget, setInboundModalTarget] = useState<{
+    orderCode: string;
+    defaultHubId: string;
+    senderName?: string | null;
+    driverName?: string | null;
+    pickupMethod?: string;
+  } | null>(null);
+  const [inboundHubId, setInboundHubId] = useState('');
+  const [inboundNote, setInboundNote] = useState('');
+  const [inboundError, setInboundError] = useState<string | null>(null);
+  const [isScanningInbound, setIsScanningInbound] = useState(false);
+
+  // Sort Ready for VRP Modal
+  const [sortModalOrder, setSortModalOrder] = useState<{
+    id: string;
+    code: string;
+    pickupDepotId: string | null;
+    pickupDepotName?: string | null;
+    pickupRegionId?: string | null;
+    suggestedDeliveryDepotId: string | null;
+    deliveryAddress: string;
+    receiverName: string;
+    weightKg: number;
+    codAmount: number;
+    zoneId: string | null;
+  } | null>(null);
+  const [sortDeliveryDepotId, setSortDeliveryDepotId] = useState('');
+  const [sortZoneId, setSortZoneId] = useState('');
+  const [sortNote, setSortNote] = useState('');
+  const [sortError, setSortError] = useState<string | null>(null);
+  const [isSorting, setIsSorting] = useState(false);
+
+  useEffect(() => {
+    Promise.all([fetchDepots(), fetchZones()])
+      .then(([depotList, zoneList]) => {
+        setDepots(depotList);
+        setZones(zoneList);
+      })
+      .catch((err) => {
+        console.error('Failed to load depots/zones:', err);
+      });
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetchHubPendingInbound({
+        hubId: selectedHubId || undefined,
+        search: searchFilter || undefined,
+      });
+      setInboundTasks(res.inboundTasks);
+      setDropOffOrders(res.dropOffOrders);
+      setSortingOrders(res.sortingOrders);
+      setSummary(res.summary);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể tải dữ liệu nhập kho Hub';
+      setLoadError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedHubId, searchFilter]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Same-region depots for Sort modal (Intra-Region Q4)
+  const sameRegionDepots = useMemo(() => {
+    if (!sortModalOrder?.pickupRegionId) return depots;
+    return depots.filter((d) => !d.regionId || d.regionId === sortModalOrder.pickupRegionId);
+  }, [depots, sortModalOrder]);
+
+  const handleLookupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = scanCode.trim();
+    if (!trimmed || isLookingUp) return;
+    setIsLookingUp(true);
+    setLookupError(null);
+    setLookupResult(null);
+    try {
+      const res = await lookupHubOrder(trimmed);
+      setLookupResult(res);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không tìm thấy mã vận đơn';
+      setLookupError(msg);
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
+
+  const openInboundModal = (target: {
+    orderCode: string;
+    defaultHubId?: string | null;
+    senderName?: string | null;
+    driverName?: string | null;
+    pickupMethod?: string;
+  }) => {
+    const resolvedHub = target.defaultHubId || selectedHubId || depots[0]?.id || '';
+    setInboundModalTarget({
+      orderCode: target.orderCode,
+      defaultHubId: resolvedHub,
+      senderName: target.senderName,
+      driverName: target.driverName,
+      pickupMethod: target.pickupMethod,
+    });
+    setInboundHubId(resolvedHub);
+    setInboundNote('');
+    setInboundError(null);
+  };
+
+  const handleConfirmInbound = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inboundModalTarget || isScanningInbound) return;
+    if (!inboundHubId) {
+      setInboundError('Vui lòng chọn Hub nhập kho.');
+      return;
+    }
+    setIsScanningInbound(true);
+    setInboundError(null);
+    try {
+      const res = await scanHubInbound({
+        orderCode: inboundModalTarget.orderCode,
+        hubId: inboundHubId,
+        note: inboundNote.trim() || undefined,
+      });
+      toast.success(
+        'Nhập kho Hub thành công!',
+        `Vận đơn ${res.order.code} đã chuyển sang AT_HUB tại ${res.order.hubName}.`,
+      );
+      setInboundModalTarget(null);
+      setLookupResult(null);
+      setScanCode('');
+      setActiveTab('sorting');
+      loadData();
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể xác nhận nhập kho';
+      setInboundError(msg);
+      toast.error('Nhập kho thất bại', msg);
+    } finally {
+      setIsScanningInbound(false);
+    }
+  };
+
+  const openSortModal = (order: {
+    id: string;
+    code: string;
+    pickupDepotId: string | null;
+    pickupDepot?: { id: string; name: string; regionId: string } | null;
+    suggestedDeliveryDepotId: string | null;
+    deliveryAddress: string;
+    receiverName: string;
+    weightKg: number;
+    codAmount: number;
+    zoneId: string | null;
+  }) => {
+    const fallbackHub =
+      order.suggestedDeliveryDepotId || order.pickupDepotId || selectedHubId || depots[0]?.id || '';
+    setSortModalOrder({
+      id: order.id,
+      code: order.code,
+      pickupDepotId: order.pickupDepotId,
+      pickupDepotName: order.pickupDepot?.name ?? null,
+      pickupRegionId: order.pickupDepot?.regionId ?? null,
+      suggestedDeliveryDepotId: order.suggestedDeliveryDepotId,
+      deliveryAddress: order.deliveryAddress,
+      receiverName: order.receiverName,
+      weightKg: order.weightKg,
+      codAmount: order.codAmount,
+      zoneId: order.zoneId,
+    });
+    setSortDeliveryDepotId(fallbackHub);
+    setSortZoneId(order.zoneId || '');
+    setSortNote('');
+    setSortError(null);
+  };
+
+  const handleSortReady = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sortModalOrder || isSorting) return;
+    if (!sortDeliveryDepotId) {
+      setSortError('Vui lòng chọn Hub giao hàng (Delivery Hub).');
+      return;
+    }
+    setIsSorting(true);
+    setSortError(null);
+    try {
+      const res = await sortHubOrderReady({
+        orderId: sortModalOrder.id,
+        deliveryDepotId: sortDeliveryDepotId,
+        zoneId: sortZoneId || null,
+        note: sortNote.trim() || undefined,
+      });
+      toast.success(
+        'Đã đưa đơn vào VRP Pool (NEW)!',
+        `Đơn ${res.order.code} đã sẵn sàng tối ưu tuyến tại ${res.order.deliveryHubName}.`,
+      );
+      setSortModalOrder(null);
+      setLookupResult(null);
+      loadData();
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể phân loại đơn hàng';
+      setSortError(msg);
+      toast.error('Phân loại thất bại', msg);
+    } finally {
+      setIsSorting(false);
+    }
+  };
+
+  const totalPendingInbound = summary.pendingInboundCount + summary.pendingDropOffCount;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Warehouse className="text-[#D92D20]" size={22} />
+            Nhập kho Hub &amp; Phân loại vào VRP
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Xác nhận nhận hàng từ tài xế lấy hàng (HANDOVER_PENDING → COMPLETED / AT_HUB) và phân loại đưa đơn vào luồng VRP (AT_HUB → NEW).
+          </p>
+        </div>
+        <div className="flex items-center gap-2 self-start">
+          <Link
+            href="/vrp"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition-colors"
+          >
+            <Route size={15} />
+            Mở VRP / Tối ưu tuyến
+          </Link>
+          <button
+            onClick={loadData}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            Làm mới
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Waybill Scanner / Lookup Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <ScanLine size={17} className="text-[#D92D20]" />
+          Quét / Tra cứu nhanh mã vận đơn tại quầy Hub
+        </div>
+        <form onSubmit={handleLookupSubmit} className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={scanCode}
+              onChange={(e) => setScanCode(e.target.value)}
+              placeholder="Quét hoặc nhập mã vận đơn (VD: SE-2026...)"
+              className="w-full pl-9 pr-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#D92D20]/20 focus:border-[#D92D20]"
+            />
+          </div>
+          <select
+            value={selectedHubId}
+            onChange={(e) => setSelectedHubId(e.target.value)}
+            className="px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white sm:w-64"
+            aria-label="Chọn Hub làm việc"
+          >
+            <option value="">Tất cả Hub trong hệ thống</option>
+            {depots.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={isLookingUp || !scanCode.trim()}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            <Search size={15} />
+            {isLookingUp ? 'Đang tra cứu...' : 'Tra cứu mã'}
+          </button>
+        </form>
+
+        {lookupError && (
+          <div
+            role="alert"
+            className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2"
+          >
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{lookupError}</span>
+          </div>
+        )}
+
+        {lookupResult && (
+          <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div className="space-y-1 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-sm font-bold text-slate-900">
+                  {lookupResult.order.code}
+                </span>
+                <StatusBadge status={lookupResult.order.status} />
+                {lookupResult.pickupTask && (
+                  <span className="text-slate-500">
+                    · Nhiệm vụ lấy: <StatusBadge status={lookupResult.pickupTask.status} context="pickup" />
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-700 font-medium">{lookupResult.message}</p>
+              <p className="text-slate-500">
+                Người gửi: {lookupResult.order.senderName || '—'} · Người nhận:{' '}
+                {lookupResult.order.receiverName} · Hub đích:{' '}
+                {lookupResult.pickupTask?.targetHubName || lookupResult.order.pickupDepot?.name || '—'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {lookupResult.actionHint === 'READY_FOR_INBOUND' && (
+                <button
+                  onClick={() =>
+                    openInboundModal({
+                      orderCode: lookupResult.order.code,
+                      defaultHubId:
+                        lookupResult.pickupTask?.targetHubId || lookupResult.order.pickupDepotId,
+                      senderName: lookupResult.order.senderName,
+                      driverName: lookupResult.pickupTask?.driverName,
+                      pickupMethod: lookupResult.order.pickupMethod,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <CheckCircle2 size={14} />
+                  Xác nhận nhập kho
+                </button>
+              )}
+              {lookupResult.actionHint === 'READY_FOR_SORT' && (
+                <button
+                  onClick={() =>
+                    openSortModal({
+                      id: lookupResult.order.id,
+                      code: lookupResult.order.code,
+                      pickupDepotId: lookupResult.order.pickupDepotId,
+                      pickupDepot: lookupResult.order.pickupDepot,
+                      suggestedDeliveryDepotId: lookupResult.order.suggestedDeliveryDepotId,
+                      deliveryAddress: lookupResult.order.deliveryAddress,
+                      receiverName: lookupResult.order.receiverName,
+                      weightKg: lookupResult.order.weightKg,
+                      codAmount: lookupResult.order.codAmount,
+                      zoneId: lookupResult.order.zoneId,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <ArrowRight size={14} />
+                  Phân loại vào VRP
+                </button>
+              )}
+              <button
+                onClick={() => setLookupResult(null)}
+                className="p-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                title="Đóng kết quả"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* KPI Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 uppercase">Tài xế chờ bàn giao Hub</span>
+            <Truck size={16} className="text-amber-500" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{summary.pendingInboundCount}</p>
+          <p className="text-xs text-slate-500 mt-1">Nhiệm vụ ở trạng thái HANDOVER_PENDING</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 uppercase">Khách tự gửi tại Hub</span>
+            <Package size={16} className="text-teal-600" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{summary.pendingDropOffCount}</p>
+          <p className="text-xs text-slate-500 mt-1">Đơn DROP_OFF_AT_HUB đã xác nhận</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 uppercase">Chờ phân loại vào VRP</span>
+            <Route size={16} className="text-indigo-600" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{summary.atHubSortingCount}</p>
+          <p className="text-xs text-slate-500 mt-1">Đơn đang ở trạng thái AT_HUB</p>
+        </div>
+      </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+          <AlertCircle size={16} />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* Main Card with 2 Tabs */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="border-b border-slate-200 px-4 pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-6 overflow-x-auto">
+            <button
+              onClick={() => setActiveTab('inbound')}
+              className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'inbound'
+                  ? 'border-[#D92D20] text-[#D92D20]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Chờ nhập kho Hub ({totalPendingInbound})
+            </button>
+            <button
+              onClick={() => setActiveTab('sorting')}
+              className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'sorting'
+                  ? 'border-[#D92D20] text-[#D92D20]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Chờ phân loại vào VRP ({summary.atHubSortingCount})
+            </button>
+          </div>
+          <div className="relative pb-2 sm:w-64">
+            <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Lọc mã đơn, tài xế, người nhận..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg"
+            />
+          </div>
+        </div>
+
+        {activeTab === 'inbound' ? (
+          <div className="p-4 space-y-6">
+            {loading ? (
+              <div className="py-12 text-center text-sm text-slate-500">Đang tải danh sách chờ nhập kho...</div>
+            ) : totalPendingInbound === 0 ? (
+              <div className="py-12 text-center">
+                <Warehouse size={36} className="mx-auto text-slate-300" />
+                <p className="text-sm font-medium text-slate-700 mt-2">
+                  Không có kiện hàng nào đang chờ xác nhận nhập kho
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Khi tài xế xác nhận bàn giao về Hub (HANDOVER_PENDING), đơn sẽ hiển thị tại đây.
+                </p>
+              </div>
+            ) : (
+              <>
+                {inboundTasks.length > 0 && (
+                  <div className="space-y-2">
+                    <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      Bàn giao từ tài xế lấy hàng ({inboundTasks.length})
+                    </h2>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                          <tr>
+                            <th className="px-3 py-2.5">Mã vận đơn</th>
+                            <th className="px-3 py-2.5">Tài xế bàn giao</th>
+                            <th className="px-3 py-2.5">Hub đích</th>
+                            <th className="px-3 py-2.5">Hàng hóa &amp; Shop</th>
+                            <th className="px-3 py-2.5">Trạng thái</th>
+                            <th className="px-3 py-2.5 text-right">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {inboundTasks.map((item) => (
+                            <tr key={item.taskId} className="hover:bg-slate-50/70">
+                              <td className="px-3 py-3 align-top">
+                                <div className="font-mono font-semibold text-slate-900">
+                                  {item.order?.code ?? '—'}
+                                </div>
+                                <div className="text-xs text-slate-500 mt-0.5">
+                                  Bàn giao: {formatDateTime(item.handedOverAt)}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 align-top">
+                                <div className="font-medium text-slate-900">
+                                  {item.driver?.fullName ?? '—'}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {item.driver?.licensePlate} · {item.driver?.phone}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 align-top text-xs font-medium text-indigo-700">
+                                {item.targetHub?.name ?? '—'}
+                              </td>
+                              <td className="px-3 py-3 align-top text-xs">
+                                <div className="font-medium text-slate-900">
+                                  {item.order?.itemName || 'Kiện hàng'} ({item.order?.weightKg ?? 0} kg)
+                                </div>
+                                <div className="text-slate-500">
+                                  Shop: {item.order?.senderName || '—'} · Thu nhận:{' '}
+                                  {formatCurrency(item.order?.driverCollectAmount ?? 0)}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 align-top space-y-1">
+                                <StatusBadge status={item.taskStatus} context="pickup" />
+                                {item.order && (
+                                  <div className="text-[11px] text-slate-500">
+                                    Đơn: <span className="font-medium">{item.order.status}</span>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 align-top text-right whitespace-nowrap">
+                                <button
+                                  onClick={() =>
+                                    openInboundModal({
+                                      orderCode: item.order?.code ?? '',
+                                      defaultHubId: item.targetHubId,
+                                      senderName: item.order?.senderName,
+                                      driverName: item.driver?.fullName,
+                                      pickupMethod: 'DOOR_PICKUP',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
+                                >
+                                  <CheckCircle2 size={13} />
+                                  Xác nhận nhập kho
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {dropOffOrders.length > 0 && (
+                  <div className="space-y-2">
+                    <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      Đơn khách tự mang ra Hub ({dropOffOrders.length})
+                    </h2>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                          <tr>
+                            <th className="px-3 py-2.5">Mã vận đơn</th>
+                            <th className="px-3 py-2.5">Người gửi</th>
+                            <th className="px-3 py-2.5">Hub đăng ký</th>
+                            <th className="px-3 py-2.5">Hàng hóa</th>
+                            <th className="px-3 py-2.5 text-right">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {dropOffOrders.map((ord) => (
+                            <tr key={ord.id} className="hover:bg-slate-50/70">
+                              <td className="px-3 py-3 font-mono font-semibold text-slate-900">
+                                {ord.code}
+                              </td>
+                              <td className="px-3 py-3 text-xs">
+                                <div className="font-medium text-slate-900">{ord.senderName || '—'}</div>
+                                <div className="text-slate-500">{ord.senderPhone || '—'}</div>
+                              </td>
+                              <td className="px-3 py-3 text-xs text-slate-700">
+                                {ord.pickupDepot?.name || 'Bất kỳ Hub trong khu vực'}
+                              </td>
+                              <td className="px-3 py-3 text-xs text-slate-700">
+                                {ord.itemName || 'Kiện hàng'} ({ord.weightKg} kg)
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                <button
+                                  onClick={() =>
+                                    openInboundModal({
+                                      orderCode: ord.code,
+                                      defaultHubId: ord.pickupDepotId,
+                                      senderName: ord.senderName,
+                                      pickupMethod: 'DROP_OFF_AT_HUB',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium cursor-pointer"
+                                >
+                                  <CheckCircle2 size={13} />
+                                  Nhận hàng tại quầy
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="p-4">
+            {loading ? (
+              <div className="py-12 text-center text-sm text-slate-500">Đang tải danh sách đơn AT_HUB...</div>
+            ) : sortingOrders.length === 0 ? (
+              <div className="py-12 text-center">
+                <Route size={36} className="mx-auto text-slate-300" />
+                <p className="text-sm font-medium text-slate-700 mt-2">
+                  Không có đơn hàng nào đang chờ phân loại vào VRP
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Các đơn sau khi xác nhận nhập kho (AT_HUB) sẽ xuất hiện tại đây để chuyển sang NEW.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                    <tr>
+                      <th className="px-3 py-2.5">Mã vận đơn</th>
+                      <th className="px-3 py-2.5">Hub đang lưu kho</th>
+                      <th className="px-3 py-2.5">Người nhận &amp; Địa chỉ giao</th>
+                      <th className="px-3 py-2.5">Hàng hóa &amp; Thu hộ</th>
+                      <th className="px-3 py-2.5">Trạng thái</th>
+                      <th className="px-3 py-2.5 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sortingOrders.map((ord) => (
+                      <tr key={ord.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-3 align-top">
+                          <div className="font-mono font-semibold text-slate-900">{ord.code}</div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            Nhập kho: {formatDateTime(ord.hubArrivedAt)}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 align-top text-xs font-medium text-teal-700">
+                          {ord.pickupDepot?.name || '—'}
+                        </td>
+                        <td className="px-3 py-3 align-top max-w-xs text-xs">
+                          <div className="font-medium text-slate-900">
+                            {ord.receiverName} · {ord.receiverPhone}
+                          </div>
+                          <div className="text-slate-600 mt-0.5 line-clamp-2">{ord.deliveryAddress}</div>
+                        </td>
+                        <td className="px-3 py-3 align-top text-xs">
+                          <div className="font-medium text-slate-900">
+                            {ord.itemName || 'Kiện hàng'} ({ord.weightKg} kg)
+                          </div>
+                          <div className="text-slate-500">
+                            Thu người nhận:{' '}
+                            <span className="font-semibold text-slate-800">
+                              {formatCurrency(ord.driverCollectAmount)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 align-top">
+                          <StatusBadge status={ord.status} />
+                        </td>
+                        <td className="px-3 py-3 align-top text-right whitespace-nowrap">
+                          <button
+                            onClick={() => openSortModal(ord)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium cursor-pointer"
+                          >
+                            <ArrowRight size={13} />
+                            Phân loại vào VRP
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Confirm Hub Inbound Modal */}
+      {inboundModalTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Xác nhận nhập kho Hub ({inboundModalTarget.orderCode})
+              </h2>
+              <button
+                onClick={() => setInboundModalTarget(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmInbound} className="p-5 space-y-4">
+              {inboundError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2"
+                >
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{inboundError}</span>
+                </div>
+              )}
+
+              <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1">
+                <p>
+                  <span className="text-slate-500">Mã vận đơn:</span>{' '}
+                  <span className="font-mono font-bold text-slate-900">{inboundModalTarget.orderCode}</span>
+                </p>
+                {inboundModalTarget.driverName && (
+                  <p>
+                    <span className="text-slate-500">Tài xế bàn giao:</span>{' '}
+                    <span className="font-medium text-slate-900">{inboundModalTarget.driverName}</span>
+                  </p>
+                )}
+                {inboundModalTarget.senderName && (
+                  <p>
+                    <span className="text-slate-500">Người gửi:</span>{' '}
+                    <span className="text-slate-800">{inboundModalTarget.senderName}</span>
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Hub xác nhận nhận hàng <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={inboundHubId}
+                  onChange={(e) => setInboundHubId(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Chọn Hub --</option>
+                  {depots.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Ghi chú tình trạng kiện hàng (tùy chọn)
+                </label>
+                <textarea
+                  rows={2}
+                  value={inboundNote}
+                  onChange={(e) => setInboundNote(e.target.value)}
+                  placeholder="VD: Kiện nguyên niêm phong, đủ cân nặng..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setInboundModalTarget(null)}
+                  disabled={isScanningInbound}
+                  className="px-4 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isScanningInbound}
+                  className="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {isScanningInbound ? 'Đang xác nhận...' : 'Xác nhận nhập kho (AT_HUB)'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Sort & Ready for VRP Modal */}
+      {sortModalOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Phân loại &amp; Đưa vào VRP ({sortModalOrder.code})
+              </h2>
+              <button
+                onClick={() => setSortModalOrder(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSortReady} className="p-5 space-y-4">
+              {sortError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2"
+                >
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{sortError}</span>
+                </div>
+              )}
+
+              <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1">
+                <p>
+                  <span className="text-slate-500">Hub đang lưu kho:</span>{' '}
+                  <span className="font-semibold text-teal-700">
+                    {sortModalOrder.pickupDepotName || '—'}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-slate-500">Người nhận:</span>{' '}
+                  <span className="font-medium text-slate-900">{sortModalOrder.receiverName}</span>
+                </p>
+                <p>
+                  <span className="text-slate-500">Địa chỉ giao:</span>{' '}
+                  <span className="text-slate-800">{sortModalOrder.deliveryAddress}</span>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Hub giao hàng Last-Mile (cùng khu vực) <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={sortDeliveryDepotId}
+                  onChange={(e) => setSortDeliveryDepotId(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Chọn Hub giao hàng --</option>
+                  {sameRegionDepots.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                      {d.id === sortModalOrder.suggestedDeliveryDepotId ? ' (Gợi ý gần điểm giao)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {sortModalOrder.pickupDepotId &&
+                  sortDeliveryDepotId &&
+                  sortDeliveryDepotId !== sortModalOrder.pickupDepotId && (
+                    <p className="text-[11px] text-indigo-700 mt-1">
+                      Chuyển trung chuyển nội vùng (Intra-Region Multi-Hub) sang Hub giao hàng.
+                    </p>
+                  )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Khu vực / Zone giao hàng (tùy chọn)
+                </label>
+                <select
+                  value={sortZoneId}
+                  onChange={(e) => setSortZoneId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Không gán Zone cụ thể (VRP tự tối ưu) --</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Ghi chú phân loại</label>
+                <input
+                  type="text"
+                  value={sortNote}
+                  onChange={(e) => setSortNote(e.target.value)}
+                  placeholder="Tùy chọn..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSortModalOrder(null)}
+                  disabled={isSorting}
+                  className="px-4 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSorting}
+                  className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {isSorting ? 'Đang phân loại...' : 'Đưa vào VRP Pool (NEW)'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
