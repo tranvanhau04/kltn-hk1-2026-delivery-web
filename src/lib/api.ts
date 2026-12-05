@@ -108,16 +108,44 @@ export interface ApiLiveDriver {
   } | null;
 }
 
-// ─── Helper ───────────────────────────────────────────────────────────────────
+// ─── Structured API Error & Helper ────────────────────────────────────────────
 
-export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface ApiFetchOptions extends RequestInit {
+  /** Skip automatic redirect to /login on 401 (used for public/auth calls) */
+  skipAuthRedirect?: boolean;
+  /** Skip attaching Authorization header (for purely public calls) */
+  publicRequest?: boolean;
+}
+
+export function getApiBaseUrl(): string {
+  return API_BASE;
+}
+
+export async function apiFetch<T>(path: string, options?: ApiFetchOptions): Promise<T> {
   const fullUrl = `${API_BASE}${path}`;
-  
-  // Retrieve token from localStorage if available (or cookie fallback)
-  let token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  if (!token && typeof document !== 'undefined') {
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
-    if (cookieMatch) token = decodeURIComponent(cookieMatch[1]);
+  const { skipAuthRedirect = false, publicRequest = false, ...fetchOptions } = options ?? {};
+
+  let token: string | null = null;
+  if (!publicRequest) {
+    token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+    if (!token && typeof document !== 'undefined') {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
+      if (cookieMatch) token = decodeURIComponent(cookieMatch[1]);
+    }
   }
 
   const headers: Record<string, string> = {
@@ -128,26 +156,67 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(fullUrl, {
-    ...options,
-    headers: { ...headers, ...options?.headers },
-  });
-  
+  let res: Response;
+  try {
+    res = await fetch(fullUrl, {
+      ...fetchOptions,
+      headers: { ...headers, ...fetchOptions?.headers },
+    });
+  } catch {
+    throw new ApiError(
+      'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      0,
+      'NETWORK_ERROR',
+    );
+  }
+
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== 'undefined') {
-      // Auto-redirect to login on token expiry — Bug #8 fix
+    let parsedBody: {
+      message?: string | string[];
+      code?: string;
+      error?: string;
+      details?: unknown;
+    } | null = null;
+    try {
+      parsedBody = (await res.json()) as {
+        message?: string | string[];
+        code?: string;
+        error?: string;
+        details?: unknown;
+      };
+    } catch {
+      parsedBody = null;
+    }
+
+    const rawMsg = parsedBody?.message;
+    const message = Array.isArray(rawMsg)
+      ? rawMsg.join('; ')
+      : typeof rawMsg === 'string' && rawMsg.trim() !== ''
+        ? rawMsg
+        : `Yêu cầu thất bại (${res.status} ${res.statusText})`;
+
+    if (res.status === 401 && !skipAuthRedirect && typeof window !== 'undefined') {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('refreshToken');
       localStorage.removeItem('iuh_user');
       document.cookie = 'accessToken=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'iuh_user=; path=/; max-age=0; SameSite=Lax';
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = '/login';
-      // Throw so callers don't try to process undefined data
-      throw new Error('Session expired. Please log in again.');
+      const currentPath = window.location.pathname;
+      if (currentPath !== '/login' && currentPath !== '/register') {
+        const redirectTarget = encodeURIComponent(currentPath + window.location.search);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = `/login?redirect=${redirectTarget}`;
+      }
+      throw new ApiError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401, 'UNAUTHORIZED');
     }
-    throw new Error(`API ${fullUrl} failed: ${res.status} ${res.statusText}`);
+
+    throw new ApiError(message, res.status, parsedBody?.code, parsedBody?.details ?? parsedBody);
   }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   return res.json() as Promise<T>;
 }
 

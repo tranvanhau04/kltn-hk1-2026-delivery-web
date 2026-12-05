@@ -26,15 +26,16 @@ export function withRoleGuard<P extends object>(
 
     const userRole = currentUser?.role;
     const isAuthorized = userRole ? allowedRoles.includes(userRole) : false;
+    const effectiveRedirect = userRole === 'CUSTOMER' ? '/portal/orders' : redirectPath;
 
     useEffect(() => {
       if (isMounted && !isLoading && isAuthenticated && currentUser && !isAuthorized) {
         const timer = setTimeout(() => {
-          router.replace(redirectPath);
-        }, 2200);
+          router.replace(effectiveRedirect);
+        }, 1200);
         return () => clearTimeout(timer);
       }
-    }, [isMounted, isLoading, isAuthenticated, currentUser, isAuthorized, router]);
+    }, [isMounted, isLoading, isAuthenticated, currentUser, isAuthorized, effectiveRedirect, router]);
 
     // If still hydrating or checking session
     if (!isMounted || isLoading || !isAuthenticated) {
@@ -69,10 +70,10 @@ export function withRoleGuard<P extends object>(
               <span>Đang tự động chuyển hướng về Dashboard...</span>
             </div>
             <button
-              onClick={() => router.replace(redirectPath)}
-              className="btn-primary text-sm w-full bg-gray-900 hover:bg-gray-800"
+              onClick={() => router.replace(effectiveRedirect)}
+              className="btn-primary text-sm w-full justify-center bg-gray-900 hover:bg-gray-800"
             >
-              Quay lại Bảng điều khiển
+              {userRole === 'CUSTOMER' ? 'Về Cổng Khách hàng' : 'Quay lại Bảng điều khiển'}
             </button>
           </div>
         </div>

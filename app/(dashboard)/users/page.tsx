@@ -24,6 +24,7 @@ const ROLE_CONFIG: Record<UserRole, { label: string; className: string }> = {
   ADMIN:      { label: 'Quản trị viên', className: 'badge badge-failed' },
   DISPATCHER: { label: 'Điều phối',     className: 'badge badge-assigned' },
   DRIVER:     { label: 'Tài xế',        className: 'badge badge-delivered' },
+  CUSTOMER:   { label: 'Khách hàng',    className: 'badge bg-sky-100 text-sky-700' },
 };
 
 function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (u: { fullName: string; email: string; phone: string; role: UserRole }) => void }) {
@@ -145,6 +146,7 @@ function UsersPage() {
       ADMIN: 0,
       DISPATCHER: 0,
       DRIVER: 0,
+      CUSTOMER: 0,
     };
     for (const u of users) {
       if (u.role in counts) {
@@ -160,7 +162,7 @@ function UsersPage() {
       const matchSearch =
         !q ||
         u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q) ||
         (u.phone && u.phone.includes(q));
       const matchFilter = filter === 'ALL' || u.role === filter;
       return matchSearch && matchFilter;
@@ -173,6 +175,7 @@ function UsersPage() {
       { label: 'Quản trị viên', value: 'ADMIN',      count: roleCounts.ADMIN },
       { label: 'Điều phối',     value: 'DISPATCHER', count: roleCounts.DISPATCHER },
       { label: 'Tài xế',        value: 'DRIVER',     count: roleCounts.DRIVER },
+      { label: 'Khách hàng',    value: 'CUSTOMER',   count: roleCounts.CUSTOMER },
     ],
     [users.length, roleCounts],
   );
