@@ -42,6 +42,7 @@ import {
   bulkReconcileShifts,
 } from '@/lib/api';
 import { formatCurrency, formatDateTime, cn } from '@/lib/utils';
+import { canQuickApproveShift } from '@/lib/shiftReconciliationUtils';
 import { useToast } from '@/context/ToastContext';
 import type { ReportKpis, ShiftOverviewItem, AnalyticsData } from '@/types/domain';
 import { withRoleGuard } from '@/components/auth/withRoleGuard';
@@ -81,7 +82,12 @@ function ReconciliationTable({
   onBulkReconcile,
 }: {
   shifts: ShiftOverviewItem[];
-  onReconcile: (shiftId: string, codCollected: number, driverName: string) => void;
+  onReconcile: (
+    shiftId: string,
+    submittedAmount: number,
+    driverName: string,
+    notes?: string,
+  ) => Promise<boolean> | void;
   onViewDetail: (shiftId: string) => void;
   onBulkReconcile: (shiftIds: string[]) => Promise<void>;
 }) {
@@ -122,14 +128,14 @@ function ReconciliationTable({
   };
 
   const handleClick = async (shift: ShiftOverviewItem) => {
-    // Nếu tài xế đã khai báo số tiền nộp khác COD thu (thiếu/dư), mở modal chi tiết để thủ quỹ xác nhận số thực nhận
-    if (shift.codSubmitted > 0 && shift.codSubmitted !== shift.codCollected) {
+    // Task 2.4: NEVER fallback codSubmitted === 0 -> codCollected.
+    // Any shift where codSubmitted !== codCollected (including 0 when codCollected > 0) or OPEN must open ShiftDetailModal.
+    if (!canQuickApproveShift(shift)) {
       onViewDetail(shift.shiftId);
       return;
     }
-    const submittedAmount = shift.codSubmitted > 0 ? shift.codSubmitted : shift.codCollected;
     setReconcilingId(shift.shiftId);
-    await onReconcile(shift.shiftId, submittedAmount, shift.driverName);
+    await onReconcile(shift.shiftId, shift.codSubmitted, shift.driverName);
     setReconcilingId(null);
   };
 
@@ -325,7 +331,7 @@ function ReconciliationTable({
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                           Đã duyệt
                         </span>
-                      ) : (
+                      ) : canQuickApproveShift(shift) ? (
                         <button
                           onClick={() => void handleClick(shift)}
                           disabled={reconcilingId === shift.shiftId}
@@ -336,6 +342,15 @@ function ReconciliationTable({
                             <Loader2 size={12} className="animate-spin-slow" />
                           ) : null}
                           Duyệt
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => onViewDetail(shift.shiftId)}
+                          className="inline-flex items-center gap-1 text-xs font-medium h-7 px-2.5 rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"
+                          id={`btn-reconcile-${shift.shiftId}`}
+                          title="Mở chi tiết ca để kiểm tra chênh lệch và xác nhận số tiền thực nhận"
+                        >
+                          Kiểm tra
                         </button>
                       )}
                     </div>
@@ -462,15 +477,29 @@ function ReportsPage() {
     }
   }, [dateRange, toast]);
 
-  // Handle single COD reconciliation with actual submitted amount
-  const handleReconcile = async (shiftId: string, submittedAmount: number, driverName: string) => {
+  // Handle single COD reconciliation with actual submitted amount and optional discrepancy notes
+  const handleReconcile = async (
+    shiftId: string,
+    submittedAmount: number,
+    driverName: string,
+    notes?: string,
+  ): Promise<boolean> => {
     try {
-      const result = await reconcileShift(shiftId, submittedAmount);
-      toast.success('Đối soát COD thành công', result.message || `Đã duyệt đối soát cho ${driverName}`);
+      const result = await reconcileShift(shiftId, submittedAmount, notes);
+      if (result.reconciled === false || result.hasDiscrepancy) {
+        toast.warning(
+          'Ghi nhận chênh lệch COD',
+          result.message || `Ca của ${driverName} vẫn giữ trạng thái chờ xử lý chênh lệch.`,
+        );
+      } else {
+        toast.success('Đối soát COD thành công', result.message || `Đã duyệt đối soát cho ${driverName}`);
+      }
       await refreshKpis();
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể duyệt đối soát. Vui lòng thử lại.';
       toast.error('Đối soát thất bại', msg);
+      return false;
     }
   };
 
@@ -883,7 +912,9 @@ function ReportsPage() {
           {/* COD Reconciliation Table */}
           <ReconciliationTable
             shifts={kpis?.shiftOverview ?? []}
-            onReconcile={(shiftId, codCollected, driverName) => void handleReconcile(shiftId, codCollected, driverName)}
+            onReconcile={(shiftId, submittedAmount, driverName, notes) =>
+              handleReconcile(shiftId, submittedAmount, driverName, notes)
+            }
             onViewDetail={(shiftId) => setSelectedShiftId(shiftId)}
             onBulkReconcile={handleBulkReconcile}
           />
@@ -902,8 +933,8 @@ function ReportsPage() {
         <ShiftDetailModal
           shiftId={selectedShiftId}
           onClose={() => setSelectedShiftId(null)}
-          onReconcile={(shiftId, codCollected, driverName) =>
-            void handleReconcile(shiftId, codCollected, driverName)
+          onReconcile={(shiftId, submittedAmount, driverName, notes) =>
+            handleReconcile(shiftId, submittedAmount, driverName, notes)
           }
         />
       )}

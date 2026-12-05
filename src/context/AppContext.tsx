@@ -3,6 +3,18 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import type { User, Order } from '@/types/domain';
 import { updateOrderStatusApi } from '@/lib/api';
+import {
+  fetchMyProfile,
+  loginWithIdentifierApi,
+  registerCustomerApi,
+  type RegisterCustomerPayload,
+} from '@/lib/customerApi';
+
+export interface AuthActionResult {
+  ok: boolean;
+  user: User | null;
+  error?: string;
+}
 
 interface Notification {
   id: string;
@@ -17,7 +29,11 @@ interface AppContextValue {
   currentUser: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (identifier: string, password: string) => Promise<boolean>;
+  loginWithResult: (identifier: string, password: string) => Promise<AuthActionResult>;
+  registerCustomer: (payload: RegisterCustomerPayload) => Promise<AuthActionResult>;
+  refreshProfile: () => Promise<User | null>;
+  updateCurrentUser: (user: User) => void;
   logout: () => void;
 
   // Orders
@@ -204,30 +220,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (token && savedUser) {
-          const parsedUser = JSON.parse(savedUser);
+          const parsedUser = JSON.parse(savedUser) as User;
           setCurrentUser(parsedUser);
           persistAuth(token, parsedUser);
         } else if (token && !savedUser) {
-          // Token exists, fetch profile from backend
-          const apiBase = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3001/api').replace(/\/+$/, '');
-          const apiUrl = `${apiBase}/auth/profile`;
-          const res = await fetch(apiUrl, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (res.ok) {
-            const profile = await res.json();
+          try {
+            const profile = await fetchMyProfile();
             const user: User = {
               id: profile.sub || profile.id,
-              email: profile.email,
-              fullName: profile.fullName || profile.email?.split('@')[0] || 'User',
+              email: profile.email ?? null,
+              fullName: profile.fullName || profile.phone || 'Người dùng',
               phone: profile.phone || '',
               role: profile.role,
-              status: 'ACTIVE',
-              createdAt: new Date().toISOString(),
+              status: profile.status || 'ACTIVE',
+              createdAt: profile.createdAt || new Date().toISOString(),
             };
             setCurrentUser(user);
             persistAuth(token, user);
-          } else {
+          } catch {
             clearAuth();
           }
         }
@@ -242,34 +252,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     hydrateAuth();
   }, []);
 
-  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
-    try {
-      const apiBase = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3001/api').replace(/\/+$/, '');
-      const apiUrl = `${apiBase}/auth/login`;
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (!res.ok) {
-        return false;
+  const loginWithResult = useCallback(
+    async (identifier: string, password: string): Promise<AuthActionResult> => {
+      try {
+        const data = await loginWithIdentifierApi(identifier, password);
+        if (data.accessToken && data.user) {
+          setCurrentUser(data.user);
+          persistAuth(data.accessToken, data.user, data.refreshToken);
+          setIsLoading(false);
+          return { ok: true, user: data.user };
+        }
+        return { ok: false, user: null, error: 'Phản hồi đăng nhập không hợp lệ.' };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Đăng nhập thất bại.';
+        return { ok: false, user: null, error: msg };
       }
+    },
+    [],
+  );
 
-      const data = await res.json();
-      
-      if (data.accessToken && data.user) {
-        setCurrentUser(data.user);
-        persistAuth(data.accessToken, data.user, data.refreshToken);
-        setIsLoading(false);
-        return true;
+  const login = useCallback(
+    async (identifier: string, password: string): Promise<boolean> => {
+      const res = await loginWithResult(identifier, password);
+      return res.ok;
+    },
+    [loginWithResult],
+  );
+
+  const registerCustomer = useCallback(
+    async (payload: RegisterCustomerPayload): Promise<AuthActionResult> => {
+      try {
+        const data = await registerCustomerApi(payload);
+        if (data.accessToken && data.user) {
+          setCurrentUser(data.user);
+          persistAuth(data.accessToken, data.user, data.refreshToken);
+          setIsLoading(false);
+          return { ok: true, user: data.user };
+        }
+        return { ok: false, user: null, error: 'Không thể hoàn tất đăng ký tài khoản.' };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Đăng ký thất bại.';
+        return { ok: false, user: null, error: msg };
       }
-      return false;
-    } catch (error) {
-      console.error('Login error:', error);
-      return false;
+    },
+    [],
+  );
+
+  const updateCurrentUser = useCallback((user: User) => {
+    setCurrentUser(user);
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('accessToken');
+      if (token) {
+        persistAuth(token, user);
+      }
     }
   }, []);
+
+  const refreshProfile = useCallback(async (): Promise<User | null> => {
+    try {
+      const profile = await fetchMyProfile();
+      const normalized: User = {
+        id: profile.sub || profile.id,
+        fullName: profile.fullName,
+        email: profile.email ?? null,
+        phone: profile.phone,
+        role: profile.role,
+        status: profile.status || 'ACTIVE',
+        createdAt: profile.createdAt || new Date().toISOString(),
+        updatedAt: profile.updatedAt,
+      };
+      updateCurrentUser(normalized);
+      return normalized;
+    } catch {
+      return null;
+    }
+  }, [updateCurrentUser]);
 
   const logout = useCallback(() => {
     setCurrentUser(null);
@@ -312,6 +369,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: !!currentUser,
       isLoading,
       login,
+      loginWithResult,
+      registerCustomer,
+      refreshProfile,
+      updateCurrentUser,
       logout,
       orders,
       updateOrderStatus,
@@ -327,6 +388,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       isLoading,
       login,
+      loginWithResult,
+      registerCustomer,
+      refreshProfile,
+      updateCurrentUser,
       logout,
       orders,
       updateOrderStatus,
