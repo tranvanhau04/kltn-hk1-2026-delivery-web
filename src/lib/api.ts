@@ -908,17 +908,30 @@ export async function bulkReconcileShifts(
   });
 }
 
+export interface ReconcileShiftResponse {
+  success: boolean;
+  reconciled?: boolean;
+  hasDiscrepancy?: boolean;
+  hasPodShortfall?: boolean;
+  codCollected?: number;
+  codSubmitted?: number;
+  discrepancy?: number;
+  reconciledOrderIds?: string[];
+  shortfallOrderIds?: string[];
+  message: string;
+}
+
 /** PATCH /reports/shifts/:id/reconcile — Approve COD reconciliation for a shift */
 export async function reconcileShift(
   shiftId: string,
   submittedAmount: number,
   notes?: string,
-): Promise<{ success: boolean; message: string }> {
-  return apiFetch<{ success: boolean; message: string }>(
+): Promise<ReconcileShiftResponse> {
+  return apiFetch<ReconcileShiftResponse>(
     `/reports/shifts/${shiftId}/reconcile`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ submittedAmount, notes }),
+      body: JSON.stringify(notes ? { submittedAmount, notes } : { submittedAmount }),
     },
   );
 }

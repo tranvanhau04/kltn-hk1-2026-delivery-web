@@ -346,7 +346,9 @@ test.describe.serial('SmartExpress Phase 5.5 — Web Finance UI Live E2E', () =>
     // Navigate via CustomerPortalShell link
     await page.click('a[href="/portal/finance"]');
     await page.waitForURL('**/portal/finance', { timeout: 15000 });
-    await expect(page.getByText('Tài chính & Đối soát COD')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Tài chính & Đối soát COD', level: 1 }),
+    ).toBeVisible();
     await expect(page.getByTestId('kpi-customer-expected-cod')).toBeVisible();
     await expect(page.getByTestId('kpi-customer-paid-cod')).toBeVisible();
     await expect(page.getByTestId('customer-latest-payout-card')).toBeVisible();

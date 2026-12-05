@@ -12,6 +12,60 @@ export type ShopDebtEntryType =
   | 'DEBT_REVERSED'
   | 'MANUAL_PAYMENT';
 
+export type ShortfallType = 'POD_SHORTFALL' | 'SHIFT_SHORTFALL';
+
+export type ShortfallResolution = 'DRIVER_DEBT_CONFIRMED' | 'ADJUST_SHOP_COD';
+
+export type ShortfallResolutionStatus = 'PENDING' | 'RESOLVED';
+
+export const SHORTFALL_TYPE_META: Record<
+  ShortfallType,
+  { label: string; badgeClass: string; description: string }
+> = {
+  POD_SHORTFALL: {
+    label: 'Thiếu COD tại POD',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    description: 'Tài xế thu thực tế tại điểm giao thấp hơn số tiền phải thu của đơn hàng.',
+  },
+  SHIFT_SHORTFALL: {
+    label: 'Thiếu tiền nộp ca',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    description: 'Tài xế thu đủ tại POD nhưng nộp thiếu tiền mặt về thủ quỹ khi chốt ca.',
+  },
+};
+
+export const SHORTFALL_RESOLUTION_META: Record<
+  ShortfallResolution,
+  { label: string; badgeClass: string; description: string }
+> = {
+  DRIVER_DEBT_CONFIRMED: {
+    label: 'Ghi nợ tài xế (DRIVER_DEBT_CONFIRMED)',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    description: 'Ghi nhận công nợ cho tài xế, bảo vệ đủ tiền hàng COD cho Shop và cước phí SmartExpress.',
+  },
+  ADJUST_SHOP_COD: {
+    label: 'Điều chỉnh COD Shop (ADJUST_SHOP_COD)',
+    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+    description: 'Chỉ áp dụng cho POD Shortfall có đồng kiểm giảm tiền hàng (không áp dụng cho Shift Shortfall).',
+  },
+};
+
+export const SHORTFALL_STATUS_META: Record<
+  ShortfallResolutionStatus,
+  { label: string; badgeClass: string; dotClass: string }
+> = {
+  PENDING: {
+    label: 'Chờ duyệt xử lý',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    dotClass: 'bg-amber-500',
+  },
+  RESOLVED: {
+    label: 'Đã xử lý',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    dotClass: 'bg-emerald-600',
+  },
+};
+
 export interface PayoutStatusDisplay {
   label: string;
   badgeClass: string;
@@ -187,6 +241,72 @@ export function validateManualDebtPaymentForm(params: {
     return 'Ghi chú thanh toán phải từ 5 đến 1000 ký tự.';
   }
   return null;
+}
+
+export function validateResolveShortfallForm(params: {
+  resolution: ShortfallResolution | '';
+  allowedResolutions: ShortfallResolution[];
+  note: string;
+  evidenceUrl?: string;
+}): string | null {
+  if (!params.resolution) {
+    return 'Vui lòng chọn phương án xử lý thiếu COD.';
+  }
+  if (!params.allowedResolutions.includes(params.resolution)) {
+    return 'Phương án xử lý này không được phép áp dụng cho loại thiếu COD hiện tại.';
+  }
+  const trimmedNote = params.note.trim();
+  if (!trimmedNote) {
+    return 'Vui lòng nhập ghi chú / lý do xử lý shortfall.';
+  }
+  if (trimmedNote.length < 5) {
+    return 'Ghi chú xử lý phải có ít nhất 5 ký tự.';
+  }
+  if (trimmedNote.length > 1000) {
+    return 'Ghi chú xử lý tối đa 1000 ký tự.';
+  }
+  if (params.evidenceUrl && params.evidenceUrl.trim().length > 500) {
+    return 'Đường dẫn bằng chứng tối đa 500 ký tự.';
+  }
+  return null;
+}
+
+export function getShortfallResolveEligibility(params: {
+  resolutionStatus: ShortfallResolutionStatus;
+  codSettlementStatus: string;
+  shortfallType: ShortfallType;
+  shiftStatus?: string | null;
+  allowedResolutions: ShortfallResolution[];
+}): { canResolve: boolean; blockingReason: string | null } {
+  if (params.resolutionStatus === 'RESOLVED') {
+    return { canResolve: false, blockingReason: 'Đơn hàng này đã được xử lý shortfall trước đó.' };
+  }
+  if (params.codSettlementStatus !== 'SHORTFALL_PENDING_REVIEW') {
+    return {
+      canResolve: false,
+      blockingReason: `Đơn hàng không ở trạng thái SHORTFALL_PENDING_REVIEW (hiện tại: ${params.codSettlementStatus}).`,
+    };
+  }
+  if (params.shiftStatus === 'OPEN') {
+    return {
+      canResolve: false,
+      blockingReason: 'Ca tài xế vẫn đang mở (OPEN) — cần đóng ca và đối soát trước khi xử lý shortfall.',
+    };
+  }
+  if (params.shortfallType === 'POD_SHORTFALL' && params.shiftStatus !== 'CLOSED') {
+    return {
+      canResolve: false,
+      blockingReason:
+        'Ca tài xế liên quan cần được đối soát đóng ca (CLOSED) trước khi xử lý POD Shortfall.',
+    };
+  }
+  if (params.allowedResolutions.length === 0) {
+    return {
+      canResolve: false,
+      blockingReason: 'Không có phương án xử lý hợp lệ từ hệ thống cho đơn hàng này.',
+    };
+  }
+  return { canResolve: true, blockingReason: null };
 }
 
 export function extractFinanceError(err: unknown): {

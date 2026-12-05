@@ -267,7 +267,28 @@ function AdminFinanceDashboardPage() {
       <FinanceSummaryCards items={kpiItems} loading={loading} />
 
       {/* Quick Navigation Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mt-6">
+        <Link
+          href="/dashboard/finance/shortfalls"
+          id="btn-dashboard-shortfalls"
+          className="group bg-white rounded-xl border border-slate-200/80 p-4 hover:border-amber-400 hover:shadow-sm transition-all flex items-center justify-between"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+              <AlertTriangle size={18} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-900">Xử lý thiếu COD</p>
+              <p className="text-[11px] text-slate-500">
+                {stats.pendingShortfallCount > 0
+                  ? `${stats.pendingShortfallCount} đơn chờ duyệt`
+                  : 'Kiểm tra & phân bổ'}
+              </p>
+            </div>
+          </div>
+          <ArrowRight size={15} className="text-slate-400 group-hover:text-amber-700" />
+        </Link>
+
         <Link
           href="/dashboard/finance/payouts/create"
           className="group bg-white rounded-xl border border-slate-200/80 p-4 hover:border-[#D92D20]/40 hover:shadow-sm transition-all flex items-center justify-between"

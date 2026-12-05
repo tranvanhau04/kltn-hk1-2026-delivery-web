@@ -278,6 +278,7 @@ export interface WeeklyTrendItem {
 
 export interface ShiftOverviewItem {
   shiftId: string;
+  status?: ShiftStatus;
   driverName: string;
   driverId: string;
   licensePlate: string;
@@ -303,6 +304,12 @@ export interface ShiftDetailStop {
   receiverPhone: string;
   deliveryAddress: string;
   codAmount: number;
+  deliveryFee?: number | null;
+  insuranceFee?: number | null;
+  feePayer?: 'SENDER' | 'RECEIVER' | null;
+  driverCollectAmount?: number | null;
+  codSettlementStatus?: string | null;
+  shortfallAmount?: number | null;
   pod?: {
     photoUrl?: string | null;
     codCollected: number;

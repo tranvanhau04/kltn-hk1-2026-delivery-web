@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -9,6 +9,7 @@ import {
   Clock,
   CheckCircle,
   AlertCircle,
+  AlertTriangle,
   TrendingUp,
   Package,
   Camera,
@@ -17,6 +18,12 @@ import {
 } from 'lucide-react';
 import { fetchShiftDetail } from '@/lib/api';
 import type { ShiftDetail, ShiftDetailStop } from '@/types/domain';
+import {
+  evaluateShiftReconciliationSummary,
+  evaluateStopCodReconciliation,
+  getInitialSubmittedCashInput,
+  validateShiftReconciliationForm,
+} from '@/lib/shiftReconciliationUtils';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -108,32 +115,70 @@ function FinancialCard({
 // ─── Stop Row ─────────────────────────────────────────────────────────────────
 
 function StopRow({ stop, index }: { stop: ShiftDetailStop; index: number }) {
+  const recon = evaluateStopCodReconciliation(stop);
+  const feeTotal = Number(stop.deliveryFee || 0) + Number(stop.insuranceFee || 0);
+  const isReceiverPays = stop.feePayer === 'RECEIVER';
+
   return (
-    <tr className="py-2.5 text-sm text-slate-700 border-b border-slate-100 hover:bg-slate-50/70 transition-colors">
+    <tr
+      data-testid={`shift-stop-row-${stop.orderId}`}
+      className="py-2.5 text-sm text-slate-700 border-b border-slate-100 hover:bg-slate-50/70 transition-colors"
+    >
       <td className="px-3 py-2.5 text-xs text-slate-500 text-center w-10 tabular-nums">{index + 1}</td>
       <td className="px-3 py-2.5">
         <div className="text-xs font-mono font-semibold text-slate-900">{stop.orderCode}</div>
+        {stop.feePayer && (
+          <div className="text-[10px] text-slate-500 mt-0.5">
+            {isReceiverPays ? 'Người nhận trả phí' : 'Shop trả phí'}
+          </div>
+        )}
       </td>
       <td className="px-3 py-2.5">
         <div className="text-sm font-medium text-slate-900">{stop.receiverName}</div>
         <div className="text-xs text-slate-500 tabular-nums">{stop.receiverPhone}</div>
       </td>
-      <td className="px-3 py-2.5 max-w-[160px]">
+      <td className="px-3 py-2.5 max-w-[150px]">
         <div className="text-xs text-slate-600 truncate" title={stop.deliveryAddress}>
           {stop.deliveryAddress}
         </div>
       </td>
       <td className="px-3 py-2.5 text-right tabular-nums">
-        <div className="text-sm font-medium text-slate-800">{formatVND(stop.codAmount)}</div>
+        <div
+          data-testid={`stop-driver-collect-${stop.orderId}`}
+          className="text-sm font-semibold text-slate-900"
+        >
+          {recon.expectedCollectAmount !== null ? formatVND(recon.expectedCollectAmount) : '—'}
+        </div>
+        <div className="text-[10px] text-slate-400">
+          COD: {formatVND(Number(stop.codAmount || 0))}
+          {feeTotal > 0 ? ` · Phí: ${formatVND(feeTotal)}` : ''}
+        </div>
       </td>
       <td className="px-3 py-2.5 text-right tabular-nums">
-        {stop.pod ? (
-          <div className={`text-sm font-medium ${stop.pod.codCollected !== stop.codAmount ? 'text-[#D92D20]' : 'text-emerald-700'}`}>
-            {formatVND(stop.pod.codCollected)}
+        {recon.podCodCollected !== null ? (
+          <div
+            data-testid={`stop-pod-collected-${stop.orderId}`}
+            className={`text-sm font-semibold ${
+              recon.status === 'DEFICIT'
+                ? 'text-[#D92D20]'
+                : recon.status === 'SURPLUS'
+                  ? 'text-blue-700'
+                  : 'text-emerald-700'
+            }`}
+          >
+            {formatVND(recon.podCodCollected)}
           </div>
         ) : (
           <span className="text-xs text-slate-400">—</span>
         )}
+      </td>
+      <td className="px-3 py-2.5 text-center">
+        <span
+          data-testid={`stop-cod-diff-${stop.orderId}`}
+          className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-semibold tabular-nums ${recon.badgeClass}`}
+        >
+          {recon.label}
+        </span>
       </td>
       <td className="px-3 py-2.5 text-center">
         <StopStatusBadge status={stop.status} />
@@ -171,7 +216,12 @@ function StopRow({ stop, index }: { stop: ShiftDetailStop; index: number }) {
 interface ShiftDetailModalProps {
   shiftId: string | null;
   onClose: () => void;
-  onReconcile?: (shiftId: string, submittedAmount: number, driverName: string) => void;
+  onReconcile?: (
+    shiftId: string,
+    submittedAmount: number,
+    driverName: string,
+    notes?: string,
+  ) => Promise<boolean> | void;
 }
 
 export default function ShiftDetailModal({
@@ -183,16 +233,21 @@ export default function ShiftDetailModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedInput, setSubmittedInput] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const loadDetail = useCallback(async (id: string) => {
     setLoading(true);
     setError(null);
+    setValidationError(null);
     try {
       const data = await fetchShiftDetail(id);
       setDetail(data);
-      const defaultAmount =
-        data.codSubmitted > 0 ? data.codSubmitted : data.codCollected;
-      setSubmittedInput(String(defaultAmount));
+      // Strictly preserve real backend codSubmitted (0 remains '0', never fallback to codCollected)
+      setSubmittedInput(getInitialSubmittedCashInput(data.codSubmitted));
+      setNotes('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải dữ liệu ca làm việc');
     } finally {
@@ -203,6 +258,9 @@ export default function ShiftDetailModal({
   useEffect(() => {
     if (shiftId) {
       setDetail(null);
+      setSubmittedInput('');
+      setNotes('');
+      setValidationError(null);
       void loadDetail(shiftId);
     }
   }, [shiftId, loadDetail]);
@@ -211,11 +269,11 @@ export default function ShiftDetailModal({
   useEffect(() => {
     if (!shiftId) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !submitting) onClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [shiftId, onClose]);
+  }, [shiftId, onClose, submitting]);
 
   // Khóa cuộn nền khi modal mở và khôi phục khi đóng
   useEffect(() => {
@@ -230,26 +288,61 @@ export default function ShiftDetailModal({
   if (!shiftId || typeof document === 'undefined') return null;
 
   const isReconciled = !!detail?.reconciledAt;
+  const reconSummary = evaluateShiftReconciliationSummary(detail, submittedInput);
 
   const codDiff = detail ? detail.codDifference : 0;
   const diffColorClass =
-    codDiff === 0 ? 'text-green-600' : codDiff > 0 ? 'text-red-600' : 'text-amber-600';
+    codDiff === 0 ? 'text-green-600' : codDiff > 0 ? 'text-red-600' : 'text-blue-600';
 
   const successRate =
     detail?.route && detail.route.totalOrders > 0
       ? Math.round((detail.route.deliveredCount / detail.route.totalOrders) * 100)
       : 0;
 
+  const handleSubmitReconcile = async () => {
+    if (!detail || !onReconcile || submittingRef.current) return;
+    const check = validateShiftReconciliationForm({
+      detail,
+      submittedInput,
+      notes,
+    });
+    if (!check.valid || check.submittedAmount === null) {
+      setValidationError(check.error || 'Dữ liệu đối soát chưa hợp lệ.');
+      return;
+    }
+
+    setValidationError(null);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const ok = await onReconcile(
+        detail.shiftId,
+        check.submittedAmount,
+        detail.driverName,
+        check.trimmedNotes,
+      );
+      if (ok !== false) {
+        onClose();
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   return createPortal(
     // Backdrop
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
       {/* Modal panel */}
-      <div className="bg-[#F8FAFC] w-full max-w-5xl max-h-[90vh] rounded-lg border border-slate-200 shadow-lg flex flex-col overflow-hidden">
+      <div
+        data-testid="shift-detail-modal"
+        className="bg-[#F8FAFC] w-full max-w-6xl max-h-[90vh] rounded-lg border border-slate-200 shadow-lg flex flex-col overflow-hidden"
+      >
         {/* ── Header ── */}
         <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -285,7 +378,9 @@ export default function ShiftDetailModal({
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={() => {
+              if (!submitting) onClose();
+            }}
             className="p-1.5 hover:bg-slate-100 rounded-md transition-colors text-slate-400 hover:text-slate-700"
             aria-label="Đóng"
           >
@@ -327,25 +422,60 @@ export default function ShiftDetailModal({
                     icon={<Package className="w-3.5 h-3.5" />}
                   />
                   <FinancialCard
-                    label="COD Thu được"
+                    label="COD Thu được (POD)"
                     value={formatVND(detail.codCollected)}
                     icon={<TrendingUp className="w-3.5 h-3.5" />}
                     colorClass="text-slate-900"
                   />
                   <FinancialCard
-                    label="COD Đã nộp"
+                    label="COD Đã nộp (Khai báo)"
                     value={formatVND(detail.codSubmitted)}
                     icon={<CheckCircle className="w-3.5 h-3.5" />}
                     colorClass="text-indigo-700"
                   />
                   <FinancialCard
-                    label={codDiff > 0 ? 'Thiếu' : codDiff < 0 ? 'Dư' : 'Chênh lệch'}
-                    value={formatVND(Math.abs(codDiff))}
+                    label={codDiff > 0 ? 'Thiếu nộp ca' : codDiff < 0 ? 'Thừa nộp ca' : 'Chênh lệch ca'}
+                    value={
+                      codDiff === 0
+                        ? '0 ₫ (Khớp)'
+                        : `${codDiff > 0 ? 'Thiếu ' : 'Thừa '}${formatVND(Math.abs(codDiff))}`
+                    }
                     icon={<AlertCircle className="w-3.5 h-3.5" />}
                     colorClass={diffColorClass}
                   />
                 </div>
               </div>
+
+              {/* POD Discrepancy Summary Alert */}
+              {reconSummary.hasPodDiscrepancy && (
+                <div
+                  data-testid="shift-pod-discrepancy-banner"
+                  className="flex items-start gap-2.5 p-3.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs"
+                >
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-rose-600" />
+                  <div>
+                    <p className="font-semibold">
+                      Phát hiện chênh lệch thu tiền tại POD so với số tiền phải thu (driverCollectAmount)
+                    </p>
+                    <p className="mt-0.5 tabular-nums">
+                      {reconSummary.podDeficitCount > 0
+                        ? `${reconSummary.podDeficitCount} đơn thu thiếu`
+                        : ''}
+                      {reconSummary.podDeficitCount > 0 && reconSummary.podSurplusCount > 0 ? ' · ' : ''}
+                      {reconSummary.podSurplusCount > 0
+                        ? `${reconSummary.podSurplusCount} đơn thu thừa`
+                        : ''}
+                      {' · '}Tổng lệch POD:{' '}
+                      <strong>
+                        {reconSummary.podDiscrepancyTotal > 0
+                          ? `Thiếu ${formatVND(reconSummary.podDiscrepancyTotal)}`
+                          : `Thừa ${formatVND(Math.abs(reconSummary.podDiscrepancyTotal))}`}
+                      </strong>
+                      . Bắt buộc nhập lý do giải trình khi xác nhận đối soát.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Route Stats */}
               {detail.route && (
@@ -392,7 +522,7 @@ export default function ShiftDetailModal({
               {/* Stop list */}
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-                  Danh sách đơn hàng{' '}
+                  Đối chiếu từng đơn hàng (POD thực thu vs Phải thu){' '}
                   {detail.stops.length > 0 && (
                     <span className="text-slate-400 font-normal tabular-nums">({detail.stops.length} đơn)</span>
                   )}
@@ -412,8 +542,9 @@ export default function ShiftDetailModal({
                             <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-left">Mã đơn</th>
                             <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-left">Người nhận</th>
                             <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-left">Địa chỉ</th>
-                            <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">COD (DK)</th>
-                            <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">COD Thu</th>
+                            <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Phải thu (Tài xế)</th>
+                            <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Thực thu POD</th>
+                            <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center">Đối chiếu POD</th>
                             <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center">Trạng thái</th>
                             <th className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center">Ảnh POD</th>
                           </tr>
@@ -440,60 +571,137 @@ export default function ShiftDetailModal({
           )}
         </div>
 
-        {/* ── Footer ── */}
-        <div className="bg-white border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            {detail && !isReconciled && detail.status === 'OPEN' && (
+        {/* ── Footer / Reconciliation Form ── */}
+        <div className="bg-white border-t border-slate-200 px-6 py-4 space-y-3">
+          {detail && !isReconciled && detail.status === 'OPEN' && (
+            <div className="flex items-center justify-between gap-3">
               <span className="text-xs text-amber-700 font-medium">
                 Ca đang mở — chờ tài xế kết thúc ca trước khi đối soát
               </span>
-            )}
-            {detail && !isReconciled && detail.status !== 'OPEN' && onReconcile && (
-              <div className="flex items-center gap-2">
+              <button onClick={onClose} className="btn-secondary">
+                Đóng
+              </button>
+            </div>
+          )}
+
+          {detail && !isReconciled && detail.status !== 'OPEN' && onReconcile ? (
+            <div className="space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="reconcile-actual-cash"
+                    className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                  >
+                    Tiền thực nhận từ tài xế (VNĐ):
+                  </label>
+                  <input
+                    id="reconcile-actual-cash"
+                    type="number"
+                    min={0}
+                    step={1000}
+                    disabled={submitting}
+                    value={submittedInput}
+                    onChange={(e) => {
+                      setSubmittedInput(e.target.value);
+                      setValidationError(null);
+                    }}
+                    placeholder="Nhập số tiền thực nhận..."
+                    className="w-40 h-9 px-3 text-sm font-semibold tabular-nums text-right border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500"
+                  />
+                  {reconSummary.shiftCashDiscrepancy !== null && (
+                    <span
+                      data-testid="reconcile-live-discrepancy"
+                      className={`inline-flex items-center px-2.5 py-1 rounded-md border text-xs font-semibold tabular-nums ${
+                        reconSummary.shiftCashDiscrepancy === 0
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : reconSummary.shiftCashDiscrepancy > 0
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-blue-50 text-blue-700 border-blue-200'
+                      }`}
+                    >
+                      {reconSummary.shiftCashDiscrepancy === 0
+                        ? 'Khớp tiền mặt ca (0 ₫)'
+                        : reconSummary.shiftCashDiscrepancy > 0
+                          ? `Thiếu tiền nộp: ${formatVND(reconSummary.shiftCashDiscrepancy)}`
+                          : `Thừa tiền nộp: ${formatVND(Math.abs(reconSummary.shiftCashDiscrepancy))}`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={onClose}
+                    className="btn-secondary"
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-modal-reconcile-submit"
+                    disabled={submitting}
+                    onClick={() => void handleSubmitReconcile()}
+                    className="btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    {reconSummary.hasShiftDiscrepancy
+                      ? 'Ghi nhận chênh lệch ca'
+                      : '✓ Xác nhận đối soát ca'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label
-                  htmlFor="reconcile-actual-cash"
-                  className="text-xs font-medium text-slate-600 whitespace-nowrap"
+                  htmlFor="reconcile-discrepancy-notes"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Tiền thực nhận (VNĐ):
+                  Lý do giải trình / Ghi chú đối soát{' '}
+                  {reconSummary.requiresReason ? (
+                    <span className="text-rose-600">* (Bắt buộc do có chênh lệch COD)</span>
+                  ) : (
+                    <span className="text-slate-400 font-normal">(Tùy chọn)</span>
+                  )}
                 </label>
-                <input
-                  id="reconcile-actual-cash"
-                  type="number"
-                  min={0}
-                  step={1000}
-                  value={submittedInput}
-                  onChange={(e) => setSubmittedInput(e.target.value)}
-                  className="w-36 h-8 px-2.5 text-sm font-medium tabular-nums text-right border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500"
+                <textarea
+                  id="reconcile-discrepancy-notes"
+                  value={notes}
+                  disabled={submitting}
+                  onChange={(e) => {
+                    setNotes(e.target.value);
+                    setValidationError(null);
+                  }}
+                  rows={2}
+                  placeholder={
+                    reconSummary.requiresReason
+                      ? 'Nhập lý do giải trình rõ ràng về khoản chênh lệch COD (tối thiểu 5 ký tự)...'
+                      : 'Ghi chú bổ sung nếu cần...'
+                  }
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500"
                 />
               </div>
-            )}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={onClose}
-              className="btn-secondary"
-            >
-              Đóng
-            </button>
-            {detail && !isReconciled && detail.status !== 'OPEN' && onReconcile && (
-              <button
-                onClick={() => {
-                  const parsed = Number(submittedInput);
-                  const amount =
-                    Number.isFinite(parsed) && parsed >= 0
-                      ? parsed
-                      : detail.codSubmitted > 0
-                        ? detail.codSubmitted
-                        : detail.codCollected;
-                  onReconcile(detail.shiftId, amount, detail.driverName);
-                  onClose();
-                }}
-                className="btn-primary"
-              >
-                ✓ Duyệt ca này
-              </button>
-            )}
-          </div>
+
+              {validationError && (
+                <div
+                  role="alert"
+                  data-testid="reconcile-validation-error"
+                  className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium"
+                >
+                  {validationError}
+                </div>
+              )}
+            </div>
+          ) : (
+            detail &&
+            (isReconciled || !onReconcile) && (
+              <div className="flex justify-end">
+                <button onClick={onClose} className="btn-secondary">
+                  Đóng
+                </button>
+              </div>
+            )
+          )}
         </div>
       </div>
     </div>,

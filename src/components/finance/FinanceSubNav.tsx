@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  AlertTriangle,
   LayoutDashboard,
   FileSpreadsheet,
   PlusCircle,
@@ -15,6 +16,7 @@ import { cn } from '@/lib/utils';
 
 const ADMIN_TABS = [
   { href: '/dashboard/finance', label: 'Tổng quan', icon: LayoutDashboard, exact: true },
+  { href: '/dashboard/finance/shortfalls', label: 'Xử lý thiếu COD', icon: AlertTriangle, exact: true },
   { href: '/dashboard/finance/payouts', label: 'Phiếu chi COD', icon: FileSpreadsheet, exact: false },
   { href: '/dashboard/finance/payouts/create', label: 'Tạo phiếu chi', icon: PlusCircle, exact: true },
   { href: '/dashboard/finance/debts', label: 'Công nợ Shop', icon: BookOpen, exact: true },

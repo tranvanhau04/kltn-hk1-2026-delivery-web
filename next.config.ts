@@ -18,6 +18,15 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: "/portal/cod",
+        destination: "/portal/finance",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

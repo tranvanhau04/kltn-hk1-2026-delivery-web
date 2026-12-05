@@ -1,5 +1,11 @@
 import { apiFetch, ApiError } from '@/lib/api';
-import type { CodPayoutStatus, ShopDebtEntryType } from '@/lib/financeUtils';
+import type {
+  CodPayoutStatus,
+  ShopDebtEntryType,
+  ShortfallResolution,
+  ShortfallResolutionStatus,
+  ShortfallType,
+} from '@/lib/financeUtils';
 
 export { ApiError };
 
@@ -365,7 +371,154 @@ export async function recordManualShopDebtPayment(
   );
 }
 
-// ─── Shortfalls Summary (ADMIN visibility on Finance Dashboard) ───────────────
+// ─── COD Shortfalls Management (ADMIN only) ──────────────────────────────────
+
+export interface ShortfallDriverInfo {
+  id: string;
+  fullName: string | null;
+  phone: string | null;
+  licensePlate: string | null;
+  vehicleType?: string | null;
+}
+
+export interface ShortfallShopInfo {
+  id: string;
+  fullName: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface ShortfallListItem {
+  orderId: string;
+  orderCode: string;
+  orderStatus: string;
+  codSettlementStatus: string;
+  shortfallType: ShortfallType;
+  resolutionStatus: ShortfallResolutionStatus;
+  shiftId: string | null;
+  shiftStatus: string | null;
+  shiftCodCollected: number | null;
+  shiftCodSubmitted: number | null;
+  shiftDiscrepancy: number;
+  driver: ShortfallDriverInfo | null;
+  shop: ShortfallShopInfo | null;
+  feePayer: 'SENDER' | 'RECEIVER';
+  codAmount: number;
+  deliveryFee: number;
+  insuranceFee: number;
+  driverCollectAmount: number;
+  podCodCollected: number | null;
+  podShortfallAmount: number;
+  shortfallAmount: number;
+  reason: string;
+  allowedResolutions: ShortfallResolution[];
+  shortfallResolution: ShortfallResolution | null;
+  shortfallResolvedBy: string | null;
+  shortfallResolvedByName: string | null;
+  shortfallResolvedAt: string | null;
+  shortfallResolutionNote: string | null;
+  driverDebtAmount: number;
+  settledShopCodAmount: number | null;
+  platformFeeCollected: number | null;
+  updatedAt: string;
+}
+
+export interface ShortfallListResponse {
+  success: boolean;
+  items: ShortfallListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    pendingCount: number;
+    resolvedCount: number;
+  };
+}
+
+export interface ShortfallAllocationPreview {
+  codAmount: number;
+  totalFee: number;
+  driverCollectAmount: number;
+  podCodCollected: number;
+  driverDebtAmount: number;
+  settledShopCodAmount: number;
+  platformFeeCollected: number;
+  expectedShippingFeeDeducted: number;
+  expectedNetItemAmount: number;
+  accountingBalanced: boolean;
+}
+
+export interface ShortfallDetailResponse {
+  success: boolean;
+  order: {
+    id: string;
+    code: string;
+    status: string;
+    feePayer: 'SENDER' | 'RECEIVER';
+    codAmount: number;
+    deliveryFee: number;
+    insuranceFee: number;
+    driverCollectAmount: number;
+    codSettlementStatus: string;
+    shortfallAmount: number;
+    shortfallResolution: ShortfallResolution | null;
+    shortfallResolvedBy: string | null;
+    shortfallResolvedByName: string | null;
+    shortfallResolvedAt: string | null;
+    shortfallResolutionNote: string | null;
+    driverDebtAmount: number;
+    settledShopCodAmount: number | null;
+    platformFeeCollected: number | null;
+  };
+  pod: {
+    id: string;
+    stopId: string | null;
+    codCollected: number;
+    photoUrl: string | null;
+    confirmedAt: string | null;
+  } | null;
+  shift: {
+    id: string;
+    status: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    codCollected: number;
+    codSubmitted: number;
+    discrepancy: number;
+    reconciledBy: string | null;
+    reconciledAt: string | null;
+  } | null;
+  driver: ShortfallDriverInfo | null;
+  shop: ShortfallShopInfo | null;
+  classification: {
+    shortfallType: ShortfallType;
+    resolutionStatus: ShortfallResolutionStatus;
+    podShortfallAmount: number;
+    shiftDiscrepancy: number;
+    effectiveShortfallAmount: number;
+    reason: string;
+    allowedResolutions: ShortfallResolution[];
+  };
+  accountingPreview: {
+    DRIVER_DEBT_CONFIRMED: ShortfallAllocationPreview;
+    ADJUST_SHOP_COD: ShortfallAllocationPreview | null;
+  };
+}
+
+export interface ResolveShortfallPayload {
+  resolution: ShortfallResolution;
+  note: string;
+  evidenceUrl?: string;
+}
+
+export interface ResolveShortfallResponse {
+  success: boolean;
+  message: string;
+  shortfallType: ShortfallType;
+  order: ShortfallDetailResponse['order'];
+  allocation: ShortfallAllocationPreview;
+}
 
 export interface ShortfallsSummaryResponse {
   success: boolean;
@@ -378,4 +531,44 @@ export interface ShortfallsSummaryResponse {
 
 export async function fetchShortfallsSummary(): Promise<ShortfallsSummaryResponse> {
   return apiFetch<ShortfallsSummaryResponse>('/settlements/shortfalls?status=PENDING&limit=1');
+}
+
+export async function fetchShortfalls(params?: {
+  page?: number;
+  limit?: number;
+  status?: 'PENDING' | 'RESOLVED' | 'ALL';
+  shortfallType?: ShortfallType | '';
+  driverId?: string;
+  shiftId?: string;
+  search?: string;
+}): Promise<ShortfallListResponse> {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.status) qs.set('status', params.status);
+  if (params?.shortfallType) qs.set('shortfallType', params.shortfallType);
+  if (params?.driverId?.trim()) qs.set('driverId', params.driverId.trim());
+  if (params?.shiftId?.trim()) qs.set('shiftId', params.shiftId.trim());
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiFetch<ShortfallListResponse>(`/settlements/shortfalls${suffix}`);
+}
+
+export async function fetchShortfallDetail(orderId: string): Promise<ShortfallDetailResponse> {
+  return apiFetch<ShortfallDetailResponse>(
+    `/settlements/shortfalls/${encodeURIComponent(orderId)}`,
+  );
+}
+
+export async function resolveShortfallOrder(
+  orderId: string,
+  payload: ResolveShortfallPayload,
+): Promise<ResolveShortfallResponse> {
+  return apiFetch<ResolveShortfallResponse>(
+    `/settlements/orders/${encodeURIComponent(orderId)}/resolve-shortfall`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
 }
