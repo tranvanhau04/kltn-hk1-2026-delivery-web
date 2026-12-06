@@ -176,7 +176,8 @@ export function CustomerPortalShell({ children }: { children: React.ReactNode })
                   const Icon = item.icon;
                   const active =
                     pathname === item.href ||
-                    (item.href === '/portal/orders' && pathname?.startsWith('/portal/orders/'));
+                    (item.href === '/portal/orders' && pathname?.startsWith('/portal/orders/')) ||
+                    (item.href === '/portal/finance' && pathname?.startsWith('/portal/finance/'));
                   return (
                     <Link
                       key={item.href}

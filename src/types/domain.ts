@@ -171,6 +171,8 @@ export interface Order {
   senderPhone?: string;
   deliveryFee?: number;
   status: OrderStatus;
+  codSettlementStatus?: CodSettlementStatus;
+  returnReason?: string | null;
   createdAt: string;
   // Denormalized for display
   driverName?: string;
@@ -526,6 +528,7 @@ export interface CustomerOrder {
   codSettlementStatus: CodSettlementStatus;
   pricingRuleId: string | null;
   pricingSnapshot: OrderPricingSnapshot | null;
+  returnReason?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -568,6 +571,7 @@ export interface PublicTrackingData {
   pickupMethod: PickupMethod;
   itemName: string | null;
   weightKg: number;
+  returnReason?: string | null;
   sender: {
     name: string | null;
     area: string | null;

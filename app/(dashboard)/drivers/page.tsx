@@ -45,7 +45,7 @@ const DriverAvatarCell = React.memo(function DriverAvatarCell({ driver }: { driv
       </div>
       <div>
         <p className="text-sm font-medium text-slate-900">{driver.fullName}</p>
-        <p className="text-xs text-slate-500">{driver.email}</p>
+        <p className="text-xs text-slate-500">{driver.email || 'Chưa cập nhật email'}</p>
       </div>
     </div>
   );

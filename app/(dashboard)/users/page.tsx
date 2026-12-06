@@ -196,7 +196,7 @@ function UsersPage() {
               <div>
                 <p className="text-sm font-medium text-slate-900">{u.fullName}</p>
                 <p className="text-xs text-slate-500 flex items-center gap-1">
-                  <Mail size={11} /> {u.email}
+                  <Mail size={11} /> {u.email || 'Chưa cập nhật email'}
                 </p>
               </div>
             </div>

@@ -572,3 +572,66 @@ export async function resolveShortfallOrder(
     },
   );
 }
+
+// ─── Authoritative Admin Finance Summary & Debts Overview ─────────────────────
+
+export interface FinanceDashboardSummaryResponse {
+  totalCodSettled: number;
+  totalShippingFee: number;
+  totalReturnFee: number;
+  totalPaidOut: number;
+  pendingPayoutCount: number;
+  completedPayoutCount: number;
+  totalShopDebt: number;
+  shopsWithDebtCount: number;
+  totalShopsCount: number;
+  pendingShortfallCount: number;
+  recentPayouts: PayoutRecord[];
+}
+
+export async function fetchFinanceSummary(): Promise<FinanceDashboardSummaryResponse> {
+  return apiFetch<FinanceDashboardSummaryResponse>('/settlements/summary');
+}
+
+export interface ShopDebtOverviewItem {
+  shop: FinanceShopUser;
+  currentBalance: number;
+  totalAccrued: number;
+  totalDeducted: number;
+  totalManualPaid: number;
+  entryCount: number;
+}
+
+export interface DebtsOverviewResponse {
+  totals: {
+    totalBalance: number;
+    shopsWithDebt: number;
+    totalShops: number;
+    totalAccrued: number;
+    totalDeducted: number;
+    totalManualPaid: number;
+    totalSettled: number;
+  };
+  items: ShopDebtOverviewItem[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export async function fetchDebtsOverview(params?: {
+  search?: string;
+  onlyWithDebt?: boolean;
+  page?: number;
+  limit?: number;
+}): Promise<DebtsOverviewResponse> {
+  const qs = new URLSearchParams();
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.onlyWithDebt) qs.set('onlyWithDebt', 'true');
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiFetch<DebtsOverviewResponse>(`/settlements/debts/overview${suffix}`);
+}

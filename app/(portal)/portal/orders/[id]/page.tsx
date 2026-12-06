@@ -221,6 +221,41 @@ export default function CustomerOrderDetailPage() {
         </div>
       </div>
 
+      {/* Return Status Banner */}
+      {(order.status === 'RETURNING' || order.status === 'RETURNED') && (
+        <div
+          className={`rounded-2xl border p-4 flex items-start gap-3 ${
+            order.status === 'RETURNED'
+              ? 'bg-stone-50 border-stone-200 text-stone-800'
+              : 'bg-orange-50 border-orange-200 text-orange-900'
+          }`}
+        >
+          <RotateCcw
+            size={18}
+            className={`shrink-0 mt-0.5 ${
+              order.status === 'RETURNED' ? 'text-stone-600' : 'text-orange-600'
+            }`}
+          />
+          <div className="space-y-1 text-sm">
+            <p className="font-bold">
+              {order.status === 'RETURNED'
+                ? 'Đơn hàng đã hoàn thành công về Shop'
+                : 'Đơn hàng đang trên đường hoàn về Shop'}
+            </p>
+            {order.returnReason && (
+              <p className="text-xs leading-relaxed">
+                <span className="font-semibold">Lý do hoàn hàng:</span> {order.returnReason}
+              </p>
+            )}
+            {order.status === 'RETURNED' && (
+              <p className="text-xs text-stone-600">
+                Phí hoàn hàng sẽ được hạch toán trong kỳ đối soát COD tiếp theo của Shop.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column */}
         <div className="lg:col-span-7 space-y-6">

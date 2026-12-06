@@ -16,9 +16,10 @@ import { FinanceSummaryCards, type FinanceKpiCardItem } from '@/components/finan
 import { DebtLedgerTable } from '@/components/finance/DebtLedgerTable';
 import { RecordDebtPaymentDialog } from '@/components/finance/PayoutActionDialogs';
 import {
-  fetchFinanceShops,
+  fetchDebtsOverview,
   fetchShopDebtLedger,
   recordManualShopDebtPayment,
+  type DebtsOverviewResponse,
   type FinanceShopUser,
   type ShopDebtLedgerResponse,
 } from '@/lib/financeApi';
@@ -50,6 +51,15 @@ function AdminShopDebtsPage() {
   const toast = useToast();
 
   const [shopRows, setShopRows] = useState<ShopDebtSummaryRow[]>([]);
+  const [globalTotals, setGlobalTotals] = useState<DebtsOverviewResponse['totals']>({
+    totalBalance: 0,
+    shopsWithDebt: 0,
+    totalShops: 0,
+    totalAccrued: 0,
+    totalDeducted: 0,
+    totalManualPaid: 0,
+    totalSettled: 0,
+  });
   const [loadingShops, setLoadingShops] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -69,40 +79,21 @@ function AdminShopDebtsPage() {
     setLoadingShops(true);
     setErrorMsg(null);
     try {
-      const shops = await fetchFinanceShops();
-      const rows = await Promise.all(
-        shops.map(async (shop): Promise<ShopDebtSummaryRow> => {
-          try {
-            const res = await fetchShopDebtLedger(shop.id, { page: 1, limit: 1 });
-            return {
-              shop,
-              currentBalance: Number(res.currentBalance || 0),
-              totalAccrued: Number(res.summary?.totalAccrued || 0),
-              totalDeducted: Number(res.summary?.totalDeducted || 0),
-              totalManualPaid: Number(res.summary?.totalManualPaid || 0),
-              entryCount: Number(res.summary?.entryCount || 0),
-            };
-          } catch {
-            return {
-              shop,
-              currentBalance: 0,
-              totalAccrued: 0,
-              totalDeducted: 0,
-              totalManualPaid: 0,
-              entryCount: 0,
-            };
-          }
-        }),
-      );
-      rows.sort((a, b) => b.currentBalance - a.currentBalance || b.entryCount - a.entryCount);
-      setShopRows(rows);
-      setSelectedShopId((prev) => prev || rows[0]?.shop.id || '');
+      const res = await fetchDebtsOverview({
+        search: searchTerm.trim() || undefined,
+        onlyWithDebt: onlyWithDebt || undefined,
+        page: 1,
+        limit: 200,
+      });
+      setGlobalTotals(res.totals);
+      setShopRows(res.items ?? []);
+      setSelectedShopId((prev) => prev || res.items?.[0]?.shop.id || '');
     } catch (err) {
       setErrorMsg(extractFinanceError(err).message);
     } finally {
       setLoadingShops(false);
     }
-  }, []);
+  }, [searchTerm, onlyWithDebt]);
 
   useEffect(() => {
     void loadShopsDirectory();
@@ -145,17 +136,7 @@ function AdminShopDebtsPage() {
     });
   }, [shopRows, onlyWithDebt, searchTerm]);
 
-  const totals = useMemo(() => {
-    return shopRows.reduce(
-      (acc, r) => ({
-        totalBalance: acc.totalBalance + r.currentBalance,
-        shopsWithDebt: acc.shopsWithDebt + (r.currentBalance > 0 ? 1 : 0),
-        totalAccrued: acc.totalAccrued + r.totalAccrued,
-        totalSettled: acc.totalSettled + r.totalDeducted + r.totalManualPaid,
-      }),
-      { totalBalance: 0, shopsWithDebt: 0, totalAccrued: 0, totalSettled: 0 },
-    );
-  }, [shopRows]);
+  const totals = globalTotals;
 
   const kpiItems: FinanceKpiCardItem[] = [
     {
@@ -170,7 +151,7 @@ function AdminShopDebtsPage() {
     {
       id: 'debt-shop-count',
       label: 'Shop đang có công nợ',
-      value: `${totals.shopsWithDebt} / ${shopRows.length}`,
+      value: `${totals.shopsWithDebt} / ${totals.totalShops}`,
       hint: 'Shop có số dư công nợ > 0 ₫',
       icon: <Users size={16} />,
       iconBg: 'bg-amber-50 text-amber-700',

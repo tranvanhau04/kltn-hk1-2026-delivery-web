@@ -185,6 +185,27 @@ function PublicTrackContent() {
                 </p>
               </div>
             </div>
+
+            {(tracking.status === 'RETURNING' || tracking.status === 'RETURNED') && (
+              <div
+                className={`rounded-xl border p-3.5 text-sm ${
+                  tracking.status === 'RETURNED'
+                    ? 'bg-stone-50 border-stone-200 text-stone-800'
+                    : 'bg-orange-50 border-orange-200 text-orange-900'
+                }`}
+              >
+                <p className="font-semibold">
+                  {tracking.status === 'RETURNED'
+                    ? 'Đơn hàng đã được hoàn trả về người gửi'
+                    : 'Đơn hàng đang được hoàn trả về người gửi'}
+                </p>
+                {tracking.returnReason && (
+                  <p className="text-xs mt-1">
+                    <span className="font-medium">Lý do hoàn hàng:</span> {tracking.returnReason}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Public Timeline */}

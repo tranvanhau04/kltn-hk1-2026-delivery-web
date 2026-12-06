@@ -10,7 +10,7 @@ const API_BASE =
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-import type { OrderStatus, Driver, User, Region } from '@/types/domain';
+import type { OrderStatus, CodSettlementStatus, Driver, User, Region } from '@/types/domain';
 
 export interface ApiOrder {
   id: string;
@@ -26,6 +26,8 @@ export interface ApiOrder {
   volumeM3: number;
   codAmount: number;
   status: OrderStatus;
+  codSettlementStatus?: CodSettlementStatus;
+  returnReason?: string | null;
   createdAt: string;
   driverName?: string;
   driverId?: string;
@@ -486,7 +488,7 @@ export async function fetchDriverActiveOrders(driverId: string): Promise<ApiOrde
 export async function fetchDrivers(hubId?: string): Promise<Driver[]> {
   const query = hubId ? `&hubId=${encodeURIComponent(hubId)}` : '';
   const res = await apiFetch<{ data: unknown[] }>(`/drivers?limit=100${query}`);
-  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string } };
+  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string | null } };
   return (res.data as RawDriver[]).map((d) => ({
     ...d,
     fullName: d.user?.fullName || '',
@@ -504,13 +506,29 @@ export async function fetchOnlineDrivers(hubId?: string, regionId?: string): Pro
   if (regionId) params.append('regionId', regionId);
   const qs = params.toString();
   const res = await apiFetch<{ data: unknown[] }>(`/drivers?${qs}`);
-  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string } };
+  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string | null } };
   return (res.data as RawDriver[]).map((d) => ({
     ...d,
     fullName: d.user?.fullName || '',
     phone: d.user?.phone || '',
     email: d.user?.email || '',
   }));
+}
+
+/** Dedicated return flow: FAILED -> RETURNING (ADMIN/DISPATCHER) */
+export async function startOrderReturnApi(id: string, returnReason: string): Promise<ApiOrder> {
+  return apiFetch<ApiOrder>(`/orders/${encodeURIComponent(id)}/return/start`, {
+    method: 'POST',
+    body: JSON.stringify({ returnReason }),
+  });
+}
+
+/** Dedicated return flow: RETURNING -> RETURNED with RETURN_FEE_PENDING (ADMIN/DISPATCHER) */
+export async function completeOrderReturnApi(id: string, note?: string): Promise<ApiOrder> {
+  return apiFetch<ApiOrder>(`/orders/${encodeURIComponent(id)}/return/complete`, {
+    method: 'POST',
+    body: JSON.stringify(note?.trim() ? { note: note.trim() } : {}),
+  });
 }
 
 export interface CreateDriverAccountPayload {

@@ -22,10 +22,7 @@ import { FinanceSubNav } from '@/components/finance/FinanceSubNav';
 import { FinanceSummaryCards, type FinanceKpiCardItem } from '@/components/finance/FinanceSummaryCards';
 import { PayoutTable } from '@/components/finance/PayoutTable';
 import {
-  fetchAllPayouts,
-  fetchFinanceShops,
-  fetchShopDebtLedger,
-  fetchShortfallsSummary,
+  fetchFinanceSummary,
   type PayoutRecord,
 } from '@/lib/financeApi';
 import { extractFinanceError, formatVnd } from '@/lib/financeUtils';
@@ -66,70 +63,19 @@ function AdminFinanceDashboardPage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [payoutsRes, shops, shortfallsRes] = await Promise.all([
-        fetchAllPayouts({ page: 1, limit: 100 }),
-        fetchFinanceShops(),
-        fetchShortfallsSummary().catch(() => ({
-          success: true,
-          total: 0,
-          summary: { pendingCount: 0, resolvedCount: 0 },
-        })),
-      ]);
-
-      const allPayouts = payoutsRes.items ?? [];
-      setRecentPayouts(allPayouts.slice(0, 8));
-
-      // Fetch live Shop Debt Ledger balances across Shops (capped cleanly)
-      const debtSnapshots = await Promise.all(
-        shops.map((shop) =>
-          fetchShopDebtLedger(shop.id, { page: 1, limit: 1 })
-            .then((res) => Number(res.currentBalance || 0))
-            .catch(() => 0),
-        ),
-      );
-
-      let totalCodSettled = 0;
-      let totalShippingFee = 0;
-      let totalReturnFee = 0;
-      let totalPaidOut = 0;
-      let pendingPayoutCount = 0;
-      let completedPayoutCount = 0;
-
-      for (const p of allPayouts) {
-        if (p.status !== 'CANCELLED') {
-          totalCodSettled += Number(p.totalCodCollected || 0);
-          totalShippingFee += Number(p.totalShippingFee || 0);
-          totalReturnFee += Number(p.totalReturnFee || 0);
-        }
-        if (p.status === 'DRAFT' || p.status === 'CONFIRMED') {
-          pendingPayoutCount += 1;
-        }
-        if (
-          p.status === 'PAID' ||
-          p.status === 'SETTLED_DEBT_OFFSET' ||
-          p.status === 'DEBT_CARRIED_FORWARD'
-        ) {
-          completedPayoutCount += 1;
-        }
-        if (p.status === 'PAID') {
-          totalPaidOut += Number(p.netPayoutAmount || 0);
-        }
-      }
-
-      const totalShopDebt = debtSnapshots.reduce((acc, bal) => acc + bal, 0);
-      const shopsWithDebtCount = debtSnapshots.filter((bal) => bal > 0).length;
-
+      const summary = await fetchFinanceSummary();
+      setRecentPayouts(summary.recentPayouts ?? []);
       setStats({
-        totalCodSettled,
-        totalShippingFee,
-        totalReturnFee,
-        totalShopDebt,
-        totalPaidOut,
-        pendingPayoutCount,
-        completedPayoutCount,
-        shopsWithDebtCount,
-        totalShopsCount: shops.length,
-        pendingShortfallCount: shortfallsRes.summary?.pendingCount ?? 0,
+        totalCodSettled: Number(summary.totalCodSettled || 0),
+        totalShippingFee: Number(summary.totalShippingFee || 0),
+        totalReturnFee: Number(summary.totalReturnFee || 0),
+        totalShopDebt: Number(summary.totalShopDebt || 0),
+        totalPaidOut: Number(summary.totalPaidOut || 0),
+        pendingPayoutCount: Number(summary.pendingPayoutCount || 0),
+        completedPayoutCount: Number(summary.completedPayoutCount || 0),
+        shopsWithDebtCount: Number(summary.shopsWithDebtCount || 0),
+        totalShopsCount: Number(summary.totalShopsCount || 0),
+        pendingShortfallCount: Number(summary.pendingShortfallCount || 0),
       });
     } catch (err) {
       setErrorMsg(extractFinanceError(err).message);

@@ -7,7 +7,8 @@ import {
   CheckCircle, Truck, AlertCircle,
   Image as ImageIcon, Weight, Box,
   FileText, DollarSign, Navigation,
-  FileDown, Loader2, Printer
+  FileDown, Loader2, Printer,
+  RotateCcw, PackageCheck,
 } from 'lucide-react';
 import { DataTable, type ColumnDef, type FilterTab } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -15,7 +16,17 @@ import { Modal } from '@/components/common/Modal';
 import { CascadingRegionHubSelect } from '@/components/common/CascadingRegionHubSelect';
 import { useApp } from '@/context/AppContext';
 import { formatDateTime, formatCurrency, cn } from '@/lib/utils';
-import { fetchOrders, fetchOrderStatusCounts, createOrder, updateOrder, fetchOrderPod, exportOrdersExcel, type ApiPodData } from '@/lib/api';
+import {
+  fetchOrders,
+  fetchOrderStatusCounts,
+  createOrder,
+  updateOrder,
+  fetchOrderPod,
+  exportOrdersExcel,
+  startOrderReturnApi,
+  completeOrderReturnApi,
+  type ApiPodData,
+} from '@/lib/api';
 import type { Order, OrderStatus } from '@/types/domain';
 import { useToast } from '@/context/ToastContext';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -41,12 +52,31 @@ const FAILED_STEPS: { key: OrderStatus[]; label: string; icon: React.ReactNode }
   { key: ['FAILED', 'RESCHEDULED'], label: 'Thất bại / Dời lịch', icon: <AlertCircle size={14} /> },
 ];
 
+const RETURN_STEPS: { key: OrderStatus[]; label: string; icon: React.ReactNode }[] = [
+  { key: ['IN_TRANSIT'], label: 'Giao hàng', icon: <Truck size={14} /> },
+  { key: ['FAILED'], label: 'Giao thất bại', icon: <AlertCircle size={14} /> },
+  { key: ['RETURNING'], label: 'Đang hoàn', icon: <RotateCcw size={14} /> },
+  { key: ['RETURNED'], label: 'Đã hoàn Shop', icon: <PackageCheck size={14} /> },
+];
+
 const STATUS_STEP_INDEX: Record<string, number> = {
-  NEW: 0, ASSIGNED: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 3, RESCHEDULED: 3,
+  NEW: 0,
+  ASSIGNED: 1,
+  IN_TRANSIT: 2,
+  DELIVERED: 3,
+  FAILED: 3,
+  RESCHEDULED: 3,
+  RETURNING: 2,
+  RETURNED: 3,
 };
 
 function DeliveryProgressStepper({ status }: { status: OrderStatus }) {
-  const steps = ['FAILED', 'RESCHEDULED'].includes(status) ? FAILED_STEPS : STEPS;
+  const isReturn = status === 'RETURNING' || status === 'RETURNED';
+  const steps = isReturn
+    ? RETURN_STEPS
+    : ['FAILED', 'RESCHEDULED'].includes(status)
+    ? FAILED_STEPS
+    : STEPS;
   const currentStep = STATUS_STEP_INDEX[status] ?? 0;
   const isFailed = ['FAILED', 'RESCHEDULED'].includes(status);
 
@@ -97,14 +127,22 @@ function OrderDetailModal({
   onOpenMap,
   onRelocate,
   onPrint,
+  onStartReturn,
+  onCompleteReturn,
 }: {
   order: Order;
   onClose: () => void;
   onOpenMap: () => void;
   onRelocate: () => void;
   onPrint?: () => void;
+  onStartReturn?: () => void;
+  onCompleteReturn?: () => void;
 }) {
   const isDelivered = order.status === 'DELIVERED';
+  const isTerminal =
+    order.status === 'DELIVERED' ||
+    order.status === 'RETURNED' ||
+    order.status === 'CANCELLED';
   const needsGeoReview = order.isGeocoded === false;
   const isEligibleForPod = order.status === 'DELIVERED' || order.status === 'FAILED';
 
@@ -165,9 +203,27 @@ function OrderDetailModal({
               <Printer size={15} className="text-gray-600" /> In phiếu gửi
             </button>
           )}
-          {!isDelivered && (
+          {!isTerminal && (
             <button onClick={onRelocate} className="btn-secondary text-sm" id="btn-relocate-order">
               <Navigation size={15} /> Định vị lại
+            </button>
+          )}
+          {order.status === 'FAILED' && onStartReturn && (
+            <button
+              onClick={onStartReturn}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium transition-colors"
+              id="btn-detail-start-return"
+            >
+              <RotateCcw size={15} /> Bắt đầu hoàn hàng
+            </button>
+          )}
+          {order.status === 'RETURNING' && onCompleteReturn && (
+            <button
+              onClick={onCompleteReturn}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
+              id="btn-detail-complete-return"
+            >
+              <PackageCheck size={15} /> Xác nhận đã hoàn về Shop
             </button>
           )}
           <button onClick={onOpenMap} className="btn-primary">
@@ -323,6 +379,34 @@ function OrderDetailModal({
               <div className="flex flex-col items-center justify-center h-28 bg-red-50/70 rounded-lg border border-red-200 gap-1.5">
                 <AlertCircle size={20} className="text-red-400" />
                 <p className="text-xs text-red-600">Ảnh POD không tải được</p>
+              </div>
+            ) : order.status === 'RETURNING' || order.status === 'RETURNED' ? (
+              /* Đơn đang hoàn / đã hoàn */
+              <div
+                className={cn(
+                  'p-3.5 rounded-lg border',
+                  order.status === 'RETURNED'
+                    ? 'bg-stone-50 border-stone-200'
+                    : 'bg-orange-50/80 border-orange-200',
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex items-center gap-2 mb-1.5',
+                    order.status === 'RETURNED' ? 'text-stone-700' : 'text-orange-700',
+                  )}
+                >
+                  {order.status === 'RETURNED' ? <PackageCheck size={15} /> : <RotateCcw size={15} />}
+                  <span className="text-xs font-semibold">
+                    {order.status === 'RETURNED'
+                      ? 'Đã hoàn hàng về Shop (Chờ quyết toán phí hoàn)'
+                      : 'Đang vận chuyển hoàn hàng về Shop'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700">
+                  <span className="font-medium">Lý do hoàn:</span>{' '}
+                  {order.returnReason || 'Chưa ghi nhận lý do'}
+                </p>
               </div>
             ) : order.status === 'FAILED' ? (
               /* Đơn thất bại */
@@ -546,9 +630,11 @@ const STATUS_FILTER_TABS: FilterTab[] = [
   { label: 'Đang giao',    value: 'IN_TRANSIT' },
   { label: 'Hoàn thành',   value: 'DELIVERED' },
   { label: 'Ngoại lệ',     value: 'EXCEPTION' },
+  { label: 'Hoàn hàng',    value: 'RETURN_FLOW' },
 ];
 
 const EXCEPTION_STATUSES: OrderStatus[] = ['FAILED', 'RESCHEDULED'];
+const RETURN_FLOW_STATUSES: OrderStatus[] = ['RETURNING', 'RETURNED'];
 
 export default function OrdersPage() {
   useApp(); // kept for backward-compat (layout etc.)
@@ -570,6 +656,11 @@ export default function OrdersPage() {
   const [localOrders, setLocalOrders] = useState<Order[]>([]);
   const [showImportExcel, setShowImportExcel] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [startReturnTarget, setStartReturnTarget] = useState<Order | null>(null);
+  const [returnReasonInput, setReturnReasonInput] = useState('');
+  const [completeReturnTarget, setCompleteReturnTarget] = useState<Order | null>(null);
+  const [completeReturnNote, setCompleteReturnNote] = useState('');
+  const [submittingReturn, setSubmittingReturn] = useState(false);
 
   const handleUpdateOrder = async (data: Partial<Order>) => {
     if (!editingOrder) return;
@@ -625,10 +716,12 @@ export default function OrdersPage() {
       const [res, counts] = await Promise.all([
         fetchOrders({
           status:
-            activeFilter !== 'ALL' && activeFilter !== 'EXCEPTION'
-              ? activeFilter
-              : activeFilter === 'EXCEPTION'
+            activeFilter === 'EXCEPTION'
               ? EXCEPTION_STATUSES
+              : activeFilter === 'RETURN_FLOW'
+              ? RETURN_FLOW_STATUSES
+              : activeFilter !== 'ALL'
+              ? activeFilter
               : undefined,
           search: debouncedSearch || undefined,
           ...filterParams,
@@ -676,6 +769,8 @@ export default function OrdersPage() {
         count = statusCounts['ALL'] ?? totalOrders;
       } else if (tab.value === 'EXCEPTION') {
         count = (statusCounts['FAILED'] ?? 0) + (statusCounts['RESCHEDULED'] ?? 0);
+      } else if (tab.value === 'RETURN_FLOW') {
+        count = (statusCounts['RETURNING'] ?? 0) + (statusCounts['RETURNED'] ?? 0);
       } else {
         count = statusCounts[tab.value];
       }
@@ -763,6 +858,52 @@ export default function OrdersPage() {
       render: (v) => <span className="text-xs text-slate-500 tabular-nums">{formatDateTime(String(v))}</span>,
     },
   ];
+
+  const handleStartReturnSubmit = async () => {
+    if (!startReturnTarget) return;
+    const reason = returnReasonInput.trim();
+    if (reason.length < 3) {
+      toast.error('Thiếu lý do hoàn hàng', 'Vui lòng nhập lý do hoàn hàng (tối thiểu 3 ký tự).');
+      return;
+    }
+    setSubmittingReturn(true);
+    try {
+      const updated = await startOrderReturnApi(startReturnTarget.id, reason);
+      toast.success(
+        'Đã chuyển sang Đang hoàn hàng',
+        `Đơn ${updated.code} đã bắt đầu quy trình hoàn về Shop.`,
+      );
+      setStartReturnTarget(null);
+      setReturnReasonInput('');
+      await loadOrders();
+    } catch (err: unknown) {
+      toast.error('Không thể bắt đầu hoàn hàng', (err as Error).message);
+    } finally {
+      setSubmittingReturn(false);
+    }
+  };
+
+  const handleCompleteReturnSubmit = async () => {
+    if (!completeReturnTarget) return;
+    setSubmittingReturn(true);
+    try {
+      const updated = await completeOrderReturnApi(
+        completeReturnTarget.id,
+        completeReturnNote.trim() || undefined,
+      );
+      toast.success(
+        'Đã xác nhận hoàn hàng về Shop',
+        `Đơn ${updated.code} đã chuyển sang RETURNED (chờ hạch toán phí hoàn).`,
+      );
+      setCompleteReturnTarget(null);
+      setCompleteReturnNote('');
+      await loadOrders();
+    } catch (err: unknown) {
+      toast.error('Không thể xác nhận hoàn hàng', (err as Error).message);
+    } finally {
+      setSubmittingReturn(false);
+    }
+  };
 
   const handleNewOrder = async (data: Partial<Order>) => {
     try {
@@ -874,11 +1015,42 @@ export default function OrdersPage() {
             >
               <Printer size={14} />
             </button>
+            {row.status === 'FAILED' && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStartReturnTarget(row);
+                  setReturnReasonInput(row.returnReason || '');
+                }}
+                className="flex items-center justify-center w-7 h-7 rounded-md text-orange-600 hover:bg-orange-50 transition-colors"
+                title="Bắt đầu hoàn hàng (RETURNING)"
+              >
+                <RotateCcw size={14} />
+              </button>
+            )}
+            {row.status === 'RETURNING' && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCompleteReturnTarget(row);
+                  setCompleteReturnNote('');
+                }}
+                className="flex items-center justify-center w-7 h-7 rounded-md text-emerald-600 hover:bg-emerald-50 transition-colors"
+                title="Xác nhận đã hoàn về Shop (RETURNED)"
+              >
+                <PackageCheck size={14} />
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                if (row.status === 'DELIVERED') {
-                  toast.error('Không thể sửa', 'Đơn hàng đã được giao thành công.');
+                if (
+                  row.status === 'DELIVERED' ||
+                  row.status === 'RETURNED' ||
+                  row.status === 'RETURNING' ||
+                  row.status === 'CANCELLED'
+                ) {
+                  toast.error('Không thể sửa', `Đơn hàng đang ở trạng thái ${row.status}.`);
                   return;
                 }
                 setEditingOrder(row);
@@ -902,7 +1074,128 @@ export default function OrdersPage() {
           onOpenMap={() => { setShowMapForOrder(selectedOrder); setSelectedOrder(null); }}
           onRelocate={() => { setRelocateOrder(selectedOrder); setSelectedOrder(null); }}
           onPrint={() => { setPrintingOrder(selectedOrder); setSelectedOrder(null); }}
+          onStartReturn={
+            selectedOrder.status === 'FAILED'
+              ? () => {
+                  setStartReturnTarget(selectedOrder);
+                  setReturnReasonInput(selectedOrder.returnReason || '');
+                  setSelectedOrder(null);
+                }
+              : undefined
+          }
+          onCompleteReturn={
+            selectedOrder.status === 'RETURNING'
+              ? () => {
+                  setCompleteReturnTarget(selectedOrder);
+                  setCompleteReturnNote('');
+                  setSelectedOrder(null);
+                }
+              : undefined
+          }
         />
+      )}
+
+      {/* Start Return Dialog (FAILED -> RETURNING) */}
+      {startReturnTarget && (
+        <Modal
+          isOpen
+          onClose={() => !submittingReturn && setStartReturnTarget(null)}
+          title={`Bắt đầu hoàn hàng – ${startReturnTarget.code}`}
+          subtitle="Chuyển đơn hàng giao thất bại sang trạng thái Đang hoàn về Shop (RETURNING)"
+          size="md"
+          footer={
+            <>
+              <button
+                onClick={() => setStartReturnTarget(null)}
+                disabled={submittingReturn}
+                className="btn-secondary"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={() => void handleStartReturnSubmit()}
+                disabled={submittingReturn || returnReasonInput.trim().length < 3}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium disabled:opacity-50"
+                id="btn-confirm-start-return"
+              >
+                {submittingReturn ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                Xác nhận bắt đầu hoàn
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600">
+              Người nhận: <strong className="text-slate-900">{startReturnTarget.receiverName}</strong> ({startReturnTarget.receiverPhone})
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Lý do hoàn hàng <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={returnReasonInput}
+                onChange={(e) => setReturnReasonInput(e.target.value)}
+                placeholder="VD: Gọi khách 3 lần không nghe máy, khách từ chối nhận hàng..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                id="input-return-reason"
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Complete Return Dialog (RETURNING -> RETURNED) */}
+      {completeReturnTarget && (
+        <Modal
+          isOpen
+          onClose={() => !submittingReturn && setCompleteReturnTarget(null)}
+          title={`Xác nhận đã hoàn về Shop – ${completeReturnTarget.code}`}
+          subtitle="Chuyển trạng thái sang RETURNED và tự động ghi nhận RETURN_FEE_PENDING để đối soát phí hoàn"
+          size="md"
+          footer={
+            <>
+              <button
+                onClick={() => setCompleteReturnTarget(null)}
+                disabled={submittingReturn}
+                className="btn-secondary"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={() => void handleCompleteReturnSubmit()}
+                disabled={submittingReturn}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium disabled:opacity-50"
+                id="btn-confirm-complete-return"
+              >
+                {submittingReturn ? <Loader2 size={14} className="animate-spin" /> : <PackageCheck size={14} />}
+                Xác nhận đã hoàn hàng
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            {completeReturnTarget.returnReason && (
+              <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 text-xs text-orange-900">
+                <span className="font-semibold">Lý do hoàn đã ghi nhận:</span>{' '}
+                {completeReturnTarget.returnReason}
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Ghi chú bàn giao hoàn (tùy chọn)
+              </label>
+              <textarea
+                rows={2}
+                value={completeReturnNote}
+                onChange={(e) => setCompleteReturnNote(e.target.value)}
+                placeholder="VD: Chủ Shop đã ký nhận nguyên vẹn kiện hàng..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                id="input-complete-return-note"
+              />
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* Edit Order Modal */}
