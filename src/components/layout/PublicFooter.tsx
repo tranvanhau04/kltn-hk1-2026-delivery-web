@@ -18,7 +18,7 @@ export function PublicFooter() {
               </div>
             </div>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Nền tảng giao nhận hàng hóa nội vùng đa Hub với công cụ tính cước minh bạch, tối ưu tuyến đường và theo dõi hành trình thời gian thực.
+              Nền tảng giao nhận hàng hóa 3PL toàn quốc đa Hub với công cụ tính cước minh bạch, trung chuyển liên kho và theo dõi hành trình thời gian thực.
             </p>
           </div>
 
@@ -30,7 +30,7 @@ export function PublicFooter() {
             <ul className="space-y-2 text-sm">
               <li>
                 <Link href="/pricing" className="hover:text-[#FA7070] transition-colors">
-                  Giao hàng Tiêu chuẩn nội vùng
+                  Giao hàng Tiêu chuẩn toàn quốc
                 </Link>
               </li>
               <li>
@@ -88,7 +88,7 @@ export function PublicFooter() {
             <ul className="space-y-2.5 text-sm text-slate-400">
               <li className="flex items-start gap-2">
                 <MapPin size={16} className="text-[#FA7070] shrink-0 mt-0.5" />
-                <span>Hệ thống Hub TP.HCM: Gò Vấp · Bình Thạnh · Quận 1 (Phạm vi ≤ 50 km)</span>
+                <span>Hệ thống Hub toàn quốc: TP.HCM · Hà Nội · Đà Nẵng · Nha Trang · Gia Lai · Cần Thơ</span>
               </li>
               <li className="flex items-center gap-2">
                 <Phone size={15} className="text-[#FA7070] shrink-0" />
@@ -108,7 +108,7 @@ export function PublicFooter() {
 
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <p>© 2026 SmartExpress – IUH Logistics. Tất cả quyền được bảo lưu.</p>
-          <p>Dịch vụ giao nhận nội vùng đa Hub · Bán kính phục vụ tối đa 50 km</p>
+          <p>Dịch vụ giao nhận 3PL toàn quốc · Trung chuyển liên Hub Bắc – Trung – Nam</p>
         </div>
       </div>
     </footer>

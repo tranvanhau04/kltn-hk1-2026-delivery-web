@@ -44,7 +44,7 @@ export default function PublicPricingPage() {
             Bảng giá & Công cụ ước tính cước
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Áp dụng cho dịch vụ giao nhận nội vùng đa Hub trong phạm vi tối đa 50 km.
+            Áp dụng cho dịch vụ giao nhận toàn quốc đa Hub (nội thành, liên Hub, nội miền và liên miền Bắc – Trung – Nam).
           </p>
         </div>
         <Link href="/portal/create-order" className="btn-primary h-10 px-5 text-sm shrink-0">
@@ -103,10 +103,20 @@ export default function PublicPricingPage() {
                           className={`badge ${
                             r.zoneScope === 'INTRA_CITY'
                               ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-sky-50 text-sky-700'
+                              : r.zoneScope === 'INTER_ZONE'
+                                ? 'bg-sky-50 text-sky-700'
+                                : r.zoneScope === 'INTRA_REGION'
+                                  ? 'bg-indigo-50 text-indigo-700'
+                                  : 'bg-purple-50 text-purple-700'
                           }`}
                         >
-                          {r.zoneScope === 'INTRA_CITY' ? 'Nội thành' : 'Liên Hub nội vùng'}
+                          {r.zoneScope === 'INTRA_CITY'
+                            ? 'Nội thành'
+                            : r.zoneScope === 'INTER_ZONE'
+                              ? 'Liên Hub nội vùng'
+                              : r.zoneScope === 'INTRA_REGION'
+                                ? 'Nội miền'
+                                : 'Liên miền Toàn quốc'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-900">

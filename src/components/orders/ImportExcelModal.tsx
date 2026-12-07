@@ -32,7 +32,7 @@ export default function ImportExcelModal({
   };
 
   const handleUpload = async () => {
-    if (!file) return;
+    if (!file || isUploading) return;
     setIsUploading(true);
     setErrorMsg(null);
     setResult(null);

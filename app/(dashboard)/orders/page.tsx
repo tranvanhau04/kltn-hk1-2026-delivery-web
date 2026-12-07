@@ -92,6 +92,8 @@ const FIRST_MILE_STATUSES = new Set<string>([
   'PICKING_UP',
   'PICKED_UP',
   'AT_HUB',
+  'READY_FOR_TRANSFER',
+  'IN_TRANSFER',
 ]);
 
 function get3plStepIndex(status: OrderStatus): number {
@@ -105,6 +107,8 @@ function get3plStepIndex(status: OrderStatus): number {
     case 'PICKED_UP':
       return 2;
     case 'AT_HUB':
+    case 'READY_FOR_TRANSFER':
+    case 'IN_TRANSFER':
       return 3;
     case 'NEW':
       return 4;
@@ -180,6 +184,15 @@ function DeliveryProgressStepper({
     steps = FULL_3PL_STEPS.map((st) => {
       if (st.key === 'PICKUP') {
         return { ...st, subLabel: getPickupSubLabel(status, pickupMethod) };
+      }
+      if (st.key === 'AT_HUB') {
+        const sub =
+          status === 'READY_FOR_TRANSFER'
+            ? 'Chờ trung chuyển'
+            : status === 'IN_TRANSFER'
+              ? 'Đang trung chuyển'
+              : undefined;
+        return { ...st, subLabel: sub };
       }
       if (st.key === 'DELIVERING') {
         return { ...st, subLabel: getDeliveringSubLabel(status) };
@@ -834,7 +847,13 @@ function OrderDetailModal({
                 <span className="font-medium text-slate-700">{detail?.pickupDepot?.name || '–'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Hub giao hàng</span>
+                <span className="text-slate-500">Vị trí kho hiện tại</span>
+                <span className="font-medium text-indigo-700">
+                  {detail?.currentDepot?.name || activeOrder.currentDepot?.name || '–'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Hub giao hàng đích</span>
                 <span className="font-medium text-slate-700">{activeOrder.depot?.name || '–'}</span>
               </div>
               <div className="flex justify-between">
@@ -866,7 +885,13 @@ function OrderDetailModal({
 }
 
 // ─── New / Edit Order Modal ───────────────────────────────────────
-function NewOrderModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (data: Partial<Order>) => void }) {
+function NewOrderModal({
+  onClose,
+  onSubmit,
+}: {
+  onClose: () => void;
+  onSubmit: (data: Partial<Order>) => Promise<void>;
+}) {
   const [form, setForm] = useState({
     receiverName: '',
     receiverPhone: '',
@@ -877,35 +902,48 @@ function NewOrderModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (
     notes: '',
   });
   const [showMap, setShowMap] = useState(false);
-  const [coords, setCoords] = useState({ lat: 10.8012, lng: 106.7138 });
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit({
-      receiverName: form.receiverName,
-      receiverPhone: form.receiverPhone,
-      deliveryAddress: form.deliveryAddress,
-      latitude: coords.lat,
-      longitude: coords.lng,
-      weightKg: parseFloat(form.weightKg) || 0,
-      volumeM3: parseFloat(form.volumeM3) || 0,
-      codAmount: parseFloat(form.codAmount) || 0,
-      notes: form.notes || undefined,
-    });
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit({
+        receiverName: form.receiverName,
+        receiverPhone: form.receiverPhone,
+        deliveryAddress: form.deliveryAddress,
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+        weightKg: parseFloat(form.weightKg) || 0,
+        volumeM3: parseFloat(form.volumeM3) || 0,
+        codAmount: parseFloat(form.codAmount) || 0,
+        notes: form.notes || undefined,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <Modal
       isOpen
-      onClose={onClose}
+      onClose={submitting ? () => {} : onClose}
       title="Thêm đơn hàng mới"
       subtitle="Điền đầy đủ thông tin giao hàng"
       size="lg"
       footer={
         <>
-          <button onClick={onClose} className="btn-secondary">Hủy</button>
-          <button form="new-order-form" type="submit" className="btn-primary">
-            <Plus size={15} /> Tạo đơn hàng
+          <button onClick={onClose} disabled={submitting} className="btn-secondary disabled:opacity-50">
+            Hủy
+          </button>
+          <button
+            form="new-order-form"
+            type="submit"
+            disabled={submitting}
+            className="btn-primary disabled:opacity-50"
+          >
+            <Plus size={15} /> {submitting ? 'Đang tạo...' : 'Tạo đơn hàng'}
           </button>
         </>
       }
@@ -957,7 +995,9 @@ function NewOrderModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (
             </button>
           </div>
           <p className="text-[11px] text-gray-400 mt-1">
-            Tọa độ: {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+            {coords
+              ? `Tọa độ đã ghim: ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`
+              : 'Hệ thống sẽ tự động định vị toàn quốc & chọn Hub giao gần nhất theo địa chỉ (hoặc bấm biểu tượng bản đồ để ghim tọa độ).'}
           </p>
         </div>
 
@@ -1018,8 +1058,8 @@ function NewOrderModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (
 
       {showMap && (
         <MapPickerModal
-          initialLat={coords.lat}
-          initialLng={coords.lng}
+          initialLat={coords?.lat ?? 10.8012}
+          initialLng={coords?.lng ?? 106.7138}
           onConfirm={(lat, lng, address) => { 
             setCoords({ lat, lng }); 
             if (address) setForm(f => ({ ...f, deliveryAddress: address }));
@@ -1034,15 +1074,17 @@ function NewOrderModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (
 
 // ─── Main Orders Page ─────────────────────────────────────────────
 const STATUS_FILTER_TABS: FilterTab[] = [
-  { label: 'Tất cả',       value: 'ALL' },
-  { label: 'Mới',          value: 'NEW' },
+  { label: 'Tất cả',         value: 'ALL' },
+  { label: 'Trung chuyển',   value: 'TRANSFER_FLOW' },
+  { label: 'Mới',            value: 'NEW' },
   { label: 'Đã giao tài xế', value: 'ASSIGNED' },
-  { label: 'Đang giao',    value: 'IN_TRANSIT' },
-  { label: 'Hoàn thành',   value: 'DELIVERED' },
-  { label: 'Ngoại lệ',     value: 'EXCEPTION' },
-  { label: 'Hoàn hàng',    value: 'RETURN_FLOW' },
+  { label: 'Đang giao',      value: 'IN_TRANSIT' },
+  { label: 'Hoàn thành',     value: 'DELIVERED' },
+  { label: 'Ngoại lệ',       value: 'EXCEPTION' },
+  { label: 'Hoàn hàng',      value: 'RETURN_FLOW' },
 ];
 
+const TRANSFER_FLOW_STATUSES: OrderStatus[] = ['READY_FOR_TRANSFER', 'IN_TRANSFER'];
 const EXCEPTION_STATUSES: OrderStatus[] = ['FAILED', 'RESCHEDULED'];
 const RETURN_FLOW_STATUSES: OrderStatus[] = ['RETURNING', 'RETURNED'];
 
@@ -1092,7 +1134,10 @@ export default function OrdersPage() {
       setIsExporting(true);
       const blob = await exportOrdersExcel({
         status:
-          activeFilter !== 'ALL' && activeFilter !== 'EXCEPTION' && activeFilter !== 'RETURN_FLOW'
+          activeFilter !== 'ALL' &&
+          activeFilter !== 'TRANSFER_FLOW' &&
+          activeFilter !== 'EXCEPTION' &&
+          activeFilter !== 'RETURN_FLOW'
             ? activeFilter
             : undefined,
       });
@@ -1129,7 +1174,9 @@ export default function OrdersPage() {
       const [res, counts] = await Promise.all([
         fetchOrders({
           status:
-            activeFilter === 'EXCEPTION'
+            activeFilter === 'TRANSFER_FLOW'
+              ? TRANSFER_FLOW_STATUSES
+              : activeFilter === 'EXCEPTION'
               ? EXCEPTION_STATUSES
               : activeFilter === 'RETURN_FLOW'
               ? RETURN_FLOW_STATUSES
@@ -1180,6 +1227,8 @@ export default function OrdersPage() {
       let count: number | undefined;
       if (tab.value === 'ALL') {
         count = statusCounts['ALL'] ?? totalOrders;
+      } else if (tab.value === 'TRANSFER_FLOW') {
+        count = (statusCounts['READY_FOR_TRANSFER'] ?? 0) + (statusCounts['IN_TRANSFER'] ?? 0);
       } else if (tab.value === 'EXCEPTION') {
         count = (statusCounts['FAILED'] ?? 0) + (statusCounts['RESCHEDULED'] ?? 0);
       } else if (tab.value === 'RETURN_FLOW') {
@@ -1260,7 +1309,7 @@ export default function OrdersPage() {
       header: 'Kho / Hub',
       render: (_v, row) => (
         <span className="text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded inline-block max-w-[130px] truncate">
-          {row.depot?.name || 'Hub 01 - Gò Vấp'}
+          {row.depot?.name || row.pickupDepot?.name || 'Chưa phân kho'}
         </span>
       ),
     },
@@ -1273,7 +1322,7 @@ export default function OrdersPage() {
   ];
 
   const handleStartReturnSubmit = async () => {
-    if (!startReturnTarget) return;
+    if (!startReturnTarget || submittingReturn) return;
     const reason = returnReasonInput.trim();
     if (reason.length < 3) {
       toast.error('Thiếu lý do hoàn hàng', 'Vui lòng nhập lý do hoàn hàng (tối thiểu 3 ký tự).');
@@ -1297,7 +1346,7 @@ export default function OrdersPage() {
   };
 
   const handleCompleteReturnSubmit = async () => {
-    if (!completeReturnTarget) return;
+    if (!completeReturnTarget || submittingReturn) return;
     setSubmittingReturn(true);
     try {
       const updated = await completeOrderReturnApi(
@@ -1631,8 +1680,8 @@ export default function OrdersPage() {
       {/* Map Picker for viewing (read-only) */}
       {showMapForOrder && (
         <MapPickerModal
-          initialLat={showMapForOrder.latitude}
-          initialLng={showMapForOrder.longitude}
+          initialLat={Number.isFinite(Number(showMapForOrder.latitude)) && Number(showMapForOrder.latitude) !== 0 ? Number(showMapForOrder.latitude) : 10.822205}
+          initialLng={Number.isFinite(Number(showMapForOrder.longitude)) && Number(showMapForOrder.longitude) !== 0 ? Number(showMapForOrder.longitude) : 106.687498}
           readOnly
           title={`Vị trí giao hàng – ${showMapForOrder.code}`}
           onConfirm={() => setShowMapForOrder(null)}
@@ -1643,8 +1692,8 @@ export default function OrdersPage() {
       {/* Map Picker for re-locating (server-save mode) */}
       {relocateOrder && (
         <MapPickerModal
-          initialLat={relocateOrder.latitude}
-          initialLng={relocateOrder.longitude}
+          initialLat={Number.isFinite(Number(relocateOrder.latitude)) && Number(relocateOrder.latitude) !== 0 ? Number(relocateOrder.latitude) : 10.822205}
+          initialLng={Number.isFinite(Number(relocateOrder.longitude)) && Number(relocateOrder.longitude) !== 0 ? Number(relocateOrder.longitude) : 106.687498}
           title={`Định vị lại – ${relocateOrder.code}`}
           orderId={relocateOrder.id}
           onConfirm={(lat, lng) => handleCoordinatesSaved(relocateOrder.id, lat, lng)}

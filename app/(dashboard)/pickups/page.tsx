@@ -1828,10 +1828,10 @@ export default function PickupsPage() {
 
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase mb-2">
-                    Hành trình trạng thái đơn hàng ({detailTask.timeline.length})
+                    Hành trình trạng thái đơn hàng ({(detailTask.timeline ?? []).length})
                   </p>
                   <div className="space-y-2 border-l-2 border-slate-200 pl-3.5 ml-1">
-                    {detailTask.timeline.map((ev) => (
+                    {(detailTask.timeline ?? []).map((ev) => (
                       <div key={ev.id} className="text-xs">
                         <div className="flex items-center gap-2">
                           <StatusBadge status={ev.status} />

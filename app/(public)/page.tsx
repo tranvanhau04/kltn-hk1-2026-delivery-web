@@ -22,14 +22,14 @@ const SERVICES = [
   {
     icon: Truck,
     title: 'Giao hàng Tiêu chuẩn (STANDARD)',
-    desc: 'Tối ưu chi phí cho shop online và cá nhân gửi hàng nội vùng đa Hub trong phạm vi ≤ 50 km.',
+    desc: 'Tối ưu chi phí cho shop online và cá nhân gửi hàng nội thành, nội miền và liên miền toàn quốc.',
     badge: 'Tiết kiệm',
     accent: 'bg-sky-50 text-sky-600',
   },
   {
     icon: Zap,
     title: 'Giao hàng Hỏa tốc (EXPRESS)',
-    desc: 'Ưu tiên lấy hàng tận nơi và điều phối giao nhanh trong ngày giữa các Hub nội vùng TP.HCM.',
+    desc: 'Ưu tiên lấy hàng tận nơi, trung chuyển nhanh liên Hub và điều phối giao hàng tốc độ cao trên toàn quốc.',
     badge: 'Ưu tiên nhanh',
     accent: 'bg-[#FFF0F0] text-[#FA7070]',
   },
@@ -116,7 +116,7 @@ export default function LandingPage() {
             <div className="lg:col-span-7 space-y-6">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-rose-100">
                 <Zap size={14} className="text-[#FA7070]" />
-                <span>Nền tảng giao nhận nội vùng đa Hub · Phạm vi phục vụ ≤ 50 km</span>
+                <span>Nền tảng giao nhận 3PL Toàn quốc · Mạng lưới Hub Bắc – Trung – Nam</span>
               </div>
               <h1 className="text-3xl sm:text-5xl font-extrabold leading-tight tracking-tight">
                 Gửi hàng nhanh gọn,{' '}
@@ -181,12 +181,12 @@ export default function LandingPage() {
                 </form>
                 <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
                   <div>
-                    <p className="text-lg font-bold text-slate-900">3 Hub</p>
-                    <p className="text-[11px] text-slate-500">Phủ nội vùng HCM</p>
+                    <p className="text-lg font-bold text-slate-900">10 Hub</p>
+                    <p className="text-[11px] text-slate-500">Phủ Bắc – Trung – Nam</p>
                   </div>
                   <div>
-                    <p className="text-lg font-bold text-slate-900">≤ 50 km</p>
-                    <p className="text-[11px] text-slate-500">Giao nhận trong ngày</p>
+                    <p className="text-lg font-bold text-slate-900">Toàn quốc</p>
+                    <p className="text-[11px] text-slate-500">Trung chuyển liên kho</p>
                   </div>
                   <div>
                     <p className="text-lg font-bold text-slate-900">100%</p>

@@ -66,6 +66,13 @@ function generateCode128Svg(text: string): React.ReactNode {
   );
 }
 
+interface WaybillDepotLike {
+  id?: string | null;
+  name?: string | null;
+  address?: string | null;
+  contactPhone?: string | null;
+}
+
 interface WaybillOrderLike {
   code: string;
   createdAt: string;
@@ -85,8 +92,16 @@ interface WaybillOrderLike {
   driverCollectAmount?: number | null;
   notes?: string | null;
   driverName?: string | null;
+  pickupDepotId?: string | null;
+  depotId?: string | null;
+  currentDepotId?: string | null;
+  routeScope?: string | null;
+  requiresTransfer?: boolean | null;
   customer?: { fullName?: string | null; phone?: string | null } | null;
-  depot?: { name?: string | null; address?: string | null; contactPhone?: string | null } | null;
+  depot?: WaybillDepotLike | null;
+  pickupDepot?: WaybillDepotLike | null;
+  deliveryDepot?: WaybillDepotLike | null;
+  currentDepot?: WaybillDepotLike | null;
 }
 
 interface WaybillModalProps {
@@ -101,9 +116,20 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
     window.print();
   };
 
-  const hubName = order.depot?.name || 'Hub 01 - Trung Tâm Gò Vấp';
-  const hubAddress = order.depot?.address || '12 Nguyễn Văn Bảo, Phường 4, Quận Gò Vấp, TP.HCM';
-  const hubPhone = order.depot?.contactPhone || '028 3800 0999';
+  const pickupHub = order.pickupDepot ?? null;
+  const deliveryHub = order.deliveryDepot ?? order.depot ?? null;
+  const primaryHub = pickupHub ?? deliveryHub;
+
+  const isInterProvinceTransfer = Boolean(
+    order.requiresTransfer ||
+      (order.pickupDepotId && order.depotId && order.pickupDepotId !== order.depotId) ||
+      (pickupHub?.id && deliveryHub?.id && pickupHub.id !== deliveryHub.id) ||
+      (pickupHub?.name && deliveryHub?.name && pickupHub.name !== deliveryHub.name),
+  );
+
+  const hubName = primaryHub?.name || 'SmartExpress Hub';
+  const hubAddress = primaryHub?.address || 'Hệ thống bưu cục SmartExpress Toàn Quốc';
+  const hubPhone = primaryHub?.contactPhone || '1900 6868';
 
   const hasShopSender = Boolean(
     order.senderName?.trim() || order.customer?.fullName?.trim() || order.pickupAddress?.trim(),
@@ -197,6 +223,39 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
             </div>
           </div>
 
+          {/* Routing Banner for Warehouse Sorters (Distinguish Inter-Province vs Local) */}
+          {(pickupHub?.name || deliveryHub?.name) && (
+            <div
+              className={`rounded-lg px-3 py-2 border-2 flex items-center justify-between gap-2 ${
+                isInterProvinceTransfer
+                  ? 'border-black bg-amber-50 text-gray-950'
+                  : 'border-gray-300 bg-gray-50 text-gray-800'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-[10px] font-800 uppercase tracking-wider">
+                  {isInterProvinceTransfer
+                    ? 'Tuyến trung chuyển liên kho (Hub lấy → Hub giao)'
+                    : 'Tuyến giao nội kho'}
+                </p>
+                <p className="text-xs font-900 truncate mt-0.5">
+                  {isInterProvinceTransfer
+                    ? `${pickupHub?.name || 'Hub lấy'} → ${deliveryHub?.name || 'Hub giao'}`
+                    : deliveryHub?.name || pickupHub?.name}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-800 uppercase ${
+                  isInterProvinceTransfer
+                    ? 'bg-black text-white'
+                    : 'bg-gray-200 text-gray-700'
+                }`}
+              >
+                {isInterProvinceTransfer ? 'LIÊN TỈNH / TRUNG CHUYỂN' : 'NỘI THÀNH'}
+              </span>
+            </div>
+          )}
+
           {/* Sender & Receiver Dual Columns */}
           <div className="grid grid-cols-2 gap-3 border-b border-black pb-3">
             {/* Sender */}
@@ -214,8 +273,10 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
                 <Phone size={11} className="shrink-0 text-gray-400" />
                 <span>ĐT: {displaySenderPhone}</span>
               </p>
-              {hasShopSender && order.depot?.name && (
-                <p className="text-[10px] text-gray-400 pt-0.5">Hub tiếp nhận: {order.depot.name}</p>
+              {hasShopSender && primaryHub?.name && (
+                <p className="text-[10px] text-gray-500 pt-0.5">
+                  Hub lấy hàng: {primaryHub.name}
+                </p>
               )}
             </div>
 
@@ -233,6 +294,11 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
                 <MapPin size={11} className="shrink-0 mt-0.5 text-red-500" />
                 <span>{order.deliveryAddress}</span>
               </p>
+              {deliveryHub?.name && (
+                <p className="text-[10px] text-gray-500 pt-0.5">
+                  Hub giao hàng: {deliveryHub.name}
+                </p>
+              )}
             </div>
           </div>
 

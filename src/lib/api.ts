@@ -385,6 +385,7 @@ export interface ApiOrderDetail extends Order {
   insuranceFee?: number;
   driverCollectAmount?: number;
   pickupDepot?: { id: string; name: string; address?: string; regionId?: string } | null;
+  currentDepot?: { id: string; name: string; address?: string; regionId?: string } | null;
   customer?: { id: string; fullName: string; phone?: string; email?: string | null } | null;
   driverPhone?: string | null;
   driverLicensePlate?: string | null;

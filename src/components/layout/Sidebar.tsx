@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Package, Truck, Users, Map,
   BarChart2, Route, Navigation, Settings, HelpCircle,
-  LogOut, Plus, Zap, PackageCheck, Warehouse, Wallet,
+  LogOut, Plus, Zap, PackageCheck, Warehouse, Wallet, ArrowLeftRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
@@ -23,6 +23,7 @@ const navItems: NavItem[] = [
   { label: 'Đơn hàng', href: '/orders', icon: <Package size={18} /> },
   { label: 'Lấy hàng', href: '/pickups', icon: <PackageCheck size={18} /> },
   { label: 'Nhập kho Hub', href: '/hub-intake', icon: <Warehouse size={18} /> },
+  { label: 'Trung chuyển kho', href: '/transfers', icon: <ArrowLeftRight size={18} /> },
   { label: 'VRP / Tối ưu tuyến', href: '/vrp', icon: <Route size={18} /> },
   { label: 'Tài xế', href: '/drivers', icon: <Truck size={18} /> },
   { label: 'Theo dõi thực time', href: '/tracking', icon: <Navigation size={18} /> },

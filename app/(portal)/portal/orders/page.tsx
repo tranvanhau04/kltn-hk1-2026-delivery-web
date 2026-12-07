@@ -28,6 +28,8 @@ const STATUS_OPTIONS: Array<{ value: OrderStatus | ''; label: string }> = [
   { value: 'PICKING_UP', label: 'Đang đến lấy (PICKING_UP)' },
   { value: 'PICKED_UP', label: 'Đã lấy hàng (PICKED_UP)' },
   { value: 'AT_HUB', label: 'Đã nhập bưu cục (AT_HUB)' },
+  { value: 'READY_FOR_TRANSFER', label: 'Chờ trung chuyển (READY_FOR_TRANSFER)' },
+  { value: 'IN_TRANSFER', label: 'Đang trung chuyển (IN_TRANSFER)' },
   { value: 'NEW', label: 'Sẵn sàng giao (NEW)' },
   { value: 'ASSIGNED', label: 'Đã phân công (ASSIGNED)' },
   { value: 'IN_TRANSIT', label: 'Đang giao hàng (IN_TRANSIT)' },
@@ -229,6 +231,20 @@ export default function CustomerOrdersPage() {
                             <p className="line-clamp-1 text-slate-500">{ord.deliveryAddress}</p>
                           </div>
                         </div>
+                        {(ord.pickupDepot || ord.currentDepot || ord.deliveryDepot) && (
+                          <p className="text-[11px] text-indigo-700 font-medium pt-0.5">
+                            {ord.pickupDepot?.name || '—'}
+                            {ord.deliveryDepot && ord.deliveryDepot.id !== ord.pickupDepot?.id
+                              ? ` → ${ord.deliveryDepot.name}`
+                              : ''}
+                            {ord.currentDepot &&
+                            (ord.status === 'AT_HUB' ||
+                              ord.status === 'READY_FOR_TRANSFER' ||
+                              ord.status === 'IN_TRANSFER')
+                              ? ` · Đang ở: ${ord.currentDepot.name}`
+                              : ''}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 align-top">
                         <StatusBadge status={ord.status} />

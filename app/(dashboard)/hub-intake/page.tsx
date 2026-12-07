@@ -91,13 +91,13 @@ export default function HubIntakePage() {
   const [inboundError, setInboundError] = useState<string | null>(null);
   const [isScanningInbound, setIsScanningInbound] = useState(false);
 
-  // Sort Ready for VRP Modal
+  // Sort Ready for VRP / Transfer Modal
   const [sortModalOrder, setSortModalOrder] = useState<{
     id: string;
     code: string;
     pickupDepotId: string | null;
-    pickupDepotName?: string | null;
-    pickupRegionId?: string | null;
+    currentDepotId: string | null;
+    currentDepotName?: string | null;
     suggestedDeliveryDepotId: string | null;
     deliveryAddress: string;
     receiverName: string;
@@ -162,10 +162,10 @@ export default function HubIntakePage() {
         hubId: selectedHubId || undefined,
         search: searchFilter || undefined,
       });
-      setInboundTasks(res.inboundTasks);
-      setDropOffOrders(res.dropOffOrders);
-      setSortingOrders(res.sortingOrders);
-      setSummary(res.summary);
+      setInboundTasks(res.inboundTasks ?? []);
+      setDropOffOrders(res.dropOffOrders ?? []);
+      setSortingOrders(res.sortingOrders ?? []);
+      setSummary(res.summary ?? { pendingInboundCount: 0, pendingDropOffCount: 0, atHubSortingCount: 0 });
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Không thể tải dữ liệu nhập kho Hub';
       setLoadError(msg);
@@ -178,11 +178,14 @@ export default function HubIntakePage() {
     loadData();
   }, [loadData]);
 
-  // Same-region depots for Sort modal (Intra-Region Q4)
-  const sameRegionDepots = useMemo(() => {
-    if (!sortModalOrder?.pickupRegionId) return depots;
-    return depots.filter((d) => !d.regionId || d.regionId === sortModalOrder.pickupRegionId);
-  }, [depots, sortModalOrder]);
+  // Nationwide depots available for Sort modal (allows same-Hub -> NEW or inter-Hub -> READY_FOR_TRANSFER)
+  const sortModalPhysicalHubId =
+    sortModalOrder?.currentDepotId || sortModalOrder?.pickupDepotId || null;
+  const sortModalWillTransfer = Boolean(
+    sortModalPhysicalHubId &&
+      sortDeliveryDepotId &&
+      sortDeliveryDepotId !== sortModalPhysicalHubId,
+  );
 
   // Keep selections synced with currently visible items
   useEffect(() => {
@@ -418,6 +421,8 @@ export default function HubIntakePage() {
     setBulkSortProgress({ done: 0, total: selectedSortingOrders.length });
 
     let successCount = 0;
+    let vrpReadyCount = 0;
+    let transferCount = 0;
     const failedItems: Array<{ code: string; reason: string }> = [];
     const fallbackHubId = bulkSortDepotId || selectedHubId || depots[0]?.id || '';
 
@@ -427,7 +432,7 @@ export default function HubIntakePage() {
         const resolvedDepotId =
           bulkSortHubMode === 'override'
             ? bulkSortDepotId
-            : ord.suggestedDeliveryDepotId || ord.pickupDepotId || fallbackHubId;
+            : ord.suggestedDeliveryDepotId || ord.depotId || ord.currentDepotId || ord.pickupDepotId || fallbackHubId;
 
         if (!resolvedDepotId) {
           failedItems.push({ code: ord.code, reason: 'Thiếu Hub giao hàng' });
@@ -436,13 +441,18 @@ export default function HubIntakePage() {
         }
 
         try {
-          await sortHubOrderReady({
+          const res = await sortHubOrderReady({
             orderId: ord.id,
             deliveryDepotId: resolvedDepotId,
             zoneId: bulkSortZoneId || ord.zoneId || null,
             note: bulkSortNote.trim() || undefined,
           });
           successCount += 1;
+          if (res.requiresTransfer || res.order.status === 'READY_FOR_TRANSFER') {
+            transferCount += 1;
+          } else {
+            vrpReadyCount += 1;
+          }
         } catch (err) {
           const reason = err instanceof ApiError ? err.message : 'Lỗi không xác định';
           failedItems.push({ code: ord.code, reason });
@@ -451,9 +461,12 @@ export default function HubIntakePage() {
       }
 
       if (successCount > 0 && failedItems.length === 0) {
+        const parts: string[] = [];
+        if (vrpReadyCount > 0) parts.push(`${vrpReadyCount} đơn vào VRP Pool (NEW)`);
+        if (transferCount > 0) parts.push(`${transferCount} đơn sang Chờ trung chuyển`);
         toast.success(
-          `Đã phân loại ${successCount} đơn vào VRP Pool (NEW)!`,
-          'Các đơn đã sẵn sàng chạy tối ưu tuyến tại trang /vrp.',
+          `Đã phân loại thành công ${successCount} đơn hàng!`,
+          parts.join(' · ') + '.',
         );
       } else if (successCount > 0 && failedItems.length > 0) {
         toast.warning(
@@ -555,6 +568,9 @@ export default function HubIntakePage() {
     code: string;
     pickupDepotId: string | null;
     pickupDepot?: { id: string; name: string; regionId: string } | null;
+    currentDepotId?: string | null;
+    currentDepot?: { id: string; name: string; regionId: string } | null;
+    depotId?: string | null;
     suggestedDeliveryDepotId: string | null;
     deliveryAddress: string;
     receiverName: string;
@@ -562,15 +578,22 @@ export default function HubIntakePage() {
     codAmount: number;
     zoneId: string | null;
   }) => {
+    const physicalHubId = order.currentDepotId || order.pickupDepotId || null;
+    const physicalHubName = order.currentDepot?.name || order.pickupDepot?.name || null;
     const fallbackHub =
-      order.suggestedDeliveryDepotId || order.pickupDepotId || selectedHubId || depots[0]?.id || '';
+      order.suggestedDeliveryDepotId ||
+      order.depotId ||
+      physicalHubId ||
+      selectedHubId ||
+      depots[0]?.id ||
+      '';
     setSortModalOrder({
       id: order.id,
       code: order.code,
       pickupDepotId: order.pickupDepotId,
-      pickupDepotName: order.pickupDepot?.name ?? null,
-      pickupRegionId: order.pickupDepot?.regionId ?? null,
-      suggestedDeliveryDepotId: order.suggestedDeliveryDepotId,
+      currentDepotId: physicalHubId,
+      currentDepotName: physicalHubName,
+      suggestedDeliveryDepotId: order.suggestedDeliveryDepotId || order.depotId || null,
       deliveryAddress: order.deliveryAddress,
       receiverName: order.receiverName,
       weightKg: order.weightKg,
@@ -599,10 +622,17 @@ export default function HubIntakePage() {
         zoneId: sortZoneId || null,
         note: sortNote.trim() || undefined,
       });
-      toast.success(
-        'Đã đưa đơn vào VRP Pool (NEW)!',
-        `Đơn ${res.order.code} đã sẵn sàng tối ưu tuyến tại ${res.order.deliveryHubName}.`,
-      );
+      if (res.requiresTransfer || res.order.status === 'READY_FOR_TRANSFER') {
+        toast.success(
+          'Đã chuyển sang Chờ trung chuyển!',
+          `Đơn ${res.order.code} chờ xuất chuyến đến ${res.order.deliveryHubName}. Hãy gom chuyến tại trang Trung chuyển kho.`,
+        );
+      } else {
+        toast.success(
+          'Đã đưa đơn vào VRP Pool (NEW)!',
+          `Đơn ${res.order.code} đã sẵn sàng tối ưu tuyến tại ${res.order.deliveryHubName}.`,
+        );
+      }
       setSortModalOrder(null);
       setLookupResult(null);
       loadData();
@@ -1240,8 +1270,16 @@ export default function HubIntakePage() {
                               Nhập kho: {formatDateTime(ord.hubArrivedAt)}
                             </div>
                           </td>
-                          <td className="px-3 py-3 align-top text-xs font-medium text-teal-700">
-                            {ord.pickupDepot?.name || '—'}
+                          <td className="px-3 py-3 align-top text-xs">
+                            <div className="font-medium text-teal-700">
+                              {ord.currentDepot?.name || ord.pickupDepot?.name || '—'}
+                            </div>
+                            {ord.deliveryDepot &&
+                              ord.deliveryDepot.id !== (ord.currentDepotId || ord.pickupDepotId) && (
+                                <div className="text-[11px] text-purple-700 font-medium mt-0.5">
+                                  → Đích: {ord.deliveryDepot.name}
+                                </div>
+                              )}
                           </td>
                           <td className="px-3 py-3 align-top max-w-xs text-xs">
                             <div className="font-medium text-slate-900">
@@ -1413,7 +1451,7 @@ export default function HubIntakePage() {
                 <p>
                   <span className="text-slate-500">Hub đang lưu kho:</span>{' '}
                   <span className="font-semibold text-teal-700">
-                    {sortModalOrder.pickupDepotName || '—'}
+                    {sortModalOrder.currentDepotName || '—'}
                   </span>
                 </p>
                 <p>
@@ -1428,7 +1466,7 @@ export default function HubIntakePage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Hub giao hàng Last-Mile (cùng khu vực) <span className="text-red-500">*</span>
+                  Hub giao hàng đích (Toàn quốc) <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={sortDeliveryDepotId}
@@ -1437,20 +1475,19 @@ export default function HubIntakePage() {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="">-- Chọn Hub giao hàng --</option>
-                  {sameRegionDepots.map((d) => (
+                  {depots.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
                       {d.id === sortModalOrder.suggestedDeliveryDepotId ? ' (Gợi ý gần điểm giao)' : ''}
                     </option>
                   ))}
                 </select>
-                {sortModalOrder.pickupDepotId &&
-                  sortDeliveryDepotId &&
-                  sortDeliveryDepotId !== sortModalOrder.pickupDepotId && (
-                    <p className="text-[11px] text-indigo-700 mt-1">
-                      Chuyển trung chuyển nội vùng (Intra-Region Multi-Hub) sang Hub giao hàng.
-                    </p>
-                  )}
+                {sortModalWillTransfer && (
+                  <p className="text-[11px] text-purple-700 bg-purple-50 border border-purple-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                    Kho giao đích khác kho đang lưu hàng — đơn sẽ chuyển sang trạng thái{' '}
+                    <strong>Chờ trung chuyển (READY_FOR_TRANSFER)</strong> để xếp chuyến xe tải tại trang Trung chuyển kho.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1494,9 +1531,17 @@ export default function HubIntakePage() {
                 <button
                   type="submit"
                   disabled={isSorting}
-                  className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                  className={`px-4 py-2 text-sm rounded-lg text-white font-semibold disabled:opacity-50 cursor-pointer ${
+                    sortModalWillTransfer
+                      ? 'bg-purple-600 hover:bg-purple-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
                 >
-                  {isSorting ? 'Đang phân loại...' : 'Đưa vào VRP Pool (NEW)'}
+                  {isSorting
+                    ? 'Đang phân loại...'
+                    : sortModalWillTransfer
+                      ? 'Chuyển Chờ trung chuyển'
+                      : 'Đưa vào VRP Pool (NEW)'}
                 </button>
               </div>
             </form>

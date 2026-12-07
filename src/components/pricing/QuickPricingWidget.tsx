@@ -109,7 +109,7 @@ export function QuickPricingWidget({ compact = false }: { compact?: boolean }) {
         <div>
           <h3 className="text-lg font-bold text-slate-900">Ước tính cước vận chuyển</h3>
           <p className="text-xs text-slate-500">
-            Tính cước trực tiếp từ bảng giá SmartExpress (nội vùng đa Hub ≤ 50 km)
+            Tính cước trực tiếp từ bảng giá SmartExpress toàn quốc (Nội thành, Nội miền &amp; Liên miền Bắc – Trung – Nam)
           </p>
         </div>
       </div>
@@ -302,16 +302,38 @@ export function QuickPricingWidget({ compact = false }: { compact?: boolean }) {
       {result && (
         <div className="mt-5 p-5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-4 animate-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-[#FFF0F0] text-[#D94A4A]">
-                {result.ruleName} ({result.zoneScope === 'INTRA_CITY' ? 'Nội thành' : 'Liên Hub nội vùng'})
+                {result.ruleName} (
+                {result.zoneScope === 'INTRA_CITY'
+                  ? 'Nội thành'
+                  : result.zoneScope === 'INTER_ZONE'
+                    ? 'Liên Hub nội vùng'
+                    : result.zoneScope === 'INTRA_REGION'
+                      ? 'Nội miền'
+                      : 'Liên miền Toàn quốc'}
+                )
               </span>
+              {result.pickupDepot && result.deliveryDepot && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                  {result.pickupDepot.name}
+                  {result.pickupDepot.id !== result.deliveryDepot.id
+                    ? ` → ${result.deliveryDepot.name}`
+                    : ' (Nội Hub)'}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-600">
               <Navigation size={13} className="text-[#FA7070]" />
               <span>
                 Khoảng cách: <strong>{result.distanceKm} km</strong>{' '}
-                ({result.distanceSource === 'OSRM_DRIVING' ? 'Đường bộ OSRM' : 'Ước tính dự phòng'})
+                (
+                {result.distanceSource === 'OSRM_DRIVING'
+                  ? 'Đường bộ OSRM'
+                  : result.distanceSource === 'HAVERSINE_NATIONWIDE'
+                    ? 'Tuyến toàn quốc (Haversine)'
+                    : 'Ước tính dự phòng'}
+                )
               </span>
             </div>
           </div>

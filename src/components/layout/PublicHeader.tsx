@@ -44,7 +44,7 @@ export function PublicHeader() {
             <p className="font-bold text-slate-900 text-base leading-tight tracking-tight">
               SmartExpress
             </p>
-            <p className="text-[11px] text-slate-500 leading-tight">Nền tảng giao nhận nội vùng</p>
+            <p className="text-[11px] text-slate-500 leading-tight">Nền tảng giao nhận toàn quốc</p>
           </div>
         </Link>
 

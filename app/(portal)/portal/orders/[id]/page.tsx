@@ -233,6 +233,40 @@ export default function CustomerOrderDetailPage() {
         </div>
       </div>
 
+      {/* Hub-and-Spoke Nationwide Route Bar */}
+      {(order.pickupDepot || order.currentDepot || order.deliveryDepot) && (
+        <div className="card p-4 bg-indigo-50/70 border-indigo-200/80 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <span className="font-bold text-indigo-900 uppercase tracking-wide">
+            Tuyến Hub vận chuyển:
+          </span>
+          {order.pickupDepot && (
+            <span className="text-slate-700">
+              Hub lấy: <strong className="text-slate-900">{order.pickupDepot.name}</strong>
+            </span>
+          )}
+          {order.currentDepot && (
+            <span className="px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 font-semibold">
+              Kho hiện tại: {order.currentDepot.name}
+            </span>
+          )}
+          {order.deliveryDepot && (
+            <span className="text-slate-700">
+              Hub giao đích:{' '}
+              <strong className="text-indigo-800">{order.deliveryDepot.name}</strong>
+            </span>
+          )}
+          {order.routeScope && (
+            <span className="ml-auto px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold">
+              {order.routeScope === 'INTER_REGION'
+                ? 'Liên miền Toàn quốc'
+                : order.routeScope === 'INTRA_REGION'
+                  ? 'Nội miền / Liên Hub'
+                  : 'Nội Hub'}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Return Status Banner */}
       {(order.status === 'RETURNING' || order.status === 'RETURNED') && (
         <div

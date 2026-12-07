@@ -28,8 +28,10 @@ const STATUS_CONFIG: Record<string, { label: string; className: string; dot: str
   PICKING_UP:       { label: 'Đang đến lấy',      className: 'badge bg-blue-100 text-blue-700',        dot: 'bg-blue-500' },
   PICKED_UP:        { label: 'Đã lấy hàng',       className: 'badge bg-cyan-100 text-cyan-800',        dot: 'bg-cyan-500' },
   HANDOVER_PENDING: { label: 'Chờ Hub xác nhận',  className: 'badge bg-amber-100 text-amber-800',      dot: 'bg-amber-500' },
-  AT_HUB:           { label: 'Đã nhập bưu cục',   className: 'badge bg-teal-100 text-teal-800',        dot: 'bg-teal-500' },
-  RETURNING:        { label: 'Đang hoàn hàng',    className: 'badge bg-orange-100 text-orange-800',    dot: 'bg-orange-500' },
+  AT_HUB:              { label: 'Đã nhập bưu cục',     className: 'badge bg-teal-100 text-teal-800',        dot: 'bg-teal-500' },
+  READY_FOR_TRANSFER:  { label: 'Chờ trung chuyển',    className: 'badge bg-purple-100 text-purple-800',    dot: 'bg-purple-500' },
+  IN_TRANSFER:         { label: 'Đang trung chuyển',   className: 'badge bg-blue-100 text-blue-800',        dot: 'bg-blue-600' },
+  RETURNING:           { label: 'Đang hoàn hàng',      className: 'badge bg-orange-100 text-orange-800',    dot: 'bg-orange-500' },
   RETURNED:         { label: 'Đã hoàn hàng',      className: 'badge bg-stone-200 text-stone-700',      dot: 'bg-stone-500' },
 
   // Legacy 7 Order statuses
@@ -64,13 +66,20 @@ const STATUS_CONFIG: Record<string, { label: string; className: string; dot: str
 
 interface StatusBadgeProps {
   status: StatusValue;
-  context?: 'order' | 'pickup';
+  context?: 'order' | 'pickup' | 'transfer';
   showDot?: boolean;
   className?: string;
 }
 
 const PICKUP_STATUS_OVERRIDES: Record<string, { label: string; className: string; dot: string }> = {
   FAILED: { label: 'Lấy thất bại', className: 'badge badge-failed', dot: 'bg-red-500' },
+};
+
+const TRANSFER_STATUS_OVERRIDES: Record<string, { label: string; className: string; dot: string }> = {
+  CREATED:    { label: 'Mới tạo',           className: 'badge bg-amber-100 text-amber-800',     dot: 'bg-amber-500' },
+  IN_TRANSIT: { label: 'Đang trung chuyển', className: 'badge bg-blue-100 text-blue-800',       dot: 'bg-blue-600' },
+  ARRIVED:    { label: 'Đã nhập kho đích',  className: 'badge bg-emerald-100 text-emerald-800', dot: 'bg-emerald-600' },
+  CANCELLED:  { label: 'Đã hủy',            className: 'badge badge-failed',                    dot: 'bg-red-500' },
 };
 
 export function StatusBadge({
@@ -80,7 +89,11 @@ export function StatusBadge({
   className,
 }: StatusBadgeProps) {
   const config =
-    (context === 'pickup' ? PICKUP_STATUS_OVERRIDES[status] : undefined) ??
+    (context === 'pickup'
+      ? PICKUP_STATUS_OVERRIDES[status]
+      : context === 'transfer'
+        ? TRANSFER_STATUS_OVERRIDES[status]
+        : undefined) ??
     STATUS_CONFIG[status] ?? {
       label: status,
       className: 'badge badge-new',

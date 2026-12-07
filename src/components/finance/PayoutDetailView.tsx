@@ -91,7 +91,7 @@ export function PayoutDetailView({
   };
 
   const handleConfirm = async () => {
-    if (!data) return;
+    if (!data || submitting) return;
     setSubmitting(true);
     setConflictBanner(null);
     try {
@@ -107,7 +107,7 @@ export function PayoutDetailView({
   };
 
   const handleMarkPaid = async (payload: { paymentReference: string; note?: string }) => {
-    if (!data) return;
+    if (!data || submitting) return;
     setSubmitting(true);
     setConflictBanner(null);
     try {
@@ -123,7 +123,7 @@ export function PayoutDetailView({
   };
 
   const handleFinalizeOffset = async (payload: { note?: string }) => {
-    if (!data) return;
+    if (!data || submitting) return;
     setSubmitting(true);
     setConflictBanner(null);
     try {
@@ -139,7 +139,7 @@ export function PayoutDetailView({
   };
 
   const handleCancel = async (payload: { reason: string }) => {
-    if (!data) return;
+    if (!data || submitting) return;
     setSubmitting(true);
     setConflictBanner(null);
     try {

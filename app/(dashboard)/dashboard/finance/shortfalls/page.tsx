@@ -257,8 +257,14 @@ function AdminShortfallsPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((item) => {
-                    const typeMeta = SHORTFALL_TYPE_META[item.shortfallType];
-                    const statusMeta = SHORTFALL_STATUS_META[item.resolutionStatus];
+                    const typeMeta = SHORTFALL_TYPE_META[item.shortfallType] ?? {
+                      label: item.shortfallType || 'Khác',
+                      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+                    };
+                    const statusMeta = SHORTFALL_STATUS_META[item.resolutionStatus] ?? {
+                      label: item.resolutionStatus || 'Chưa rõ',
+                      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+                    };
                     return (
                       <tr
                         key={item.orderId}

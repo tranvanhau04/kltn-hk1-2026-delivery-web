@@ -35,6 +35,7 @@ export function EditOrderModal({ order, onClose, onSubmit }: EditOrderModalProps
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     try {
       setSubmitting(true);
       await onSubmit({
