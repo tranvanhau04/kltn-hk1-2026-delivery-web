@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Eye,
   MapPin,
@@ -11,25 +12,32 @@ import {
   Phone,
   RefreshCw,
   Search,
+  Sparkles,
   Truck,
   UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { AutoAssignPreviewModal } from '@/components/pickups/AutoAssignPreviewModal';
 import { useToast } from '@/context/ToastContext';
 import { ApiDepot, fetchDepots, fetchDrivers } from '@/lib/api';
 import {
   ApiError,
   assignPickupDriver,
+  AutoAssignPreviewResponse,
+  AvailablePickupDriverItem,
   cancelPickupTask,
+  commitAutoAssignPickups,
   confirmOrderForPickup,
+  fetchAvailablePickupDrivers,
   fetchPendingPickupOrders,
   fetchPickupTaskDetail,
   fetchPickupTasks,
   PendingPickupOrderItem,
   PickupTaskDetailResponse,
   PickupTaskRecord,
+  previewAutoAssignPickups,
 } from '@/lib/operationsApi';
 import type { Driver, PickupMethod, PickupTaskStatus } from '@/types/domain';
 import { formatCurrency } from '@/lib/utils';
@@ -102,12 +110,35 @@ export default function PickupsPage() {
   const [confirmNote, setConfirmNote] = useState('');
   const [isConfirming, setIsConfirming] = useState(false);
 
+  // Bulk confirm selection & modal state
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkHubMode, setBulkHubMode] = useState<'per_order' | 'override'>('per_order');
+  const [bulkHubId, setBulkHubId] = useState('');
+  const [bulkNote, setBulkNote] = useState('');
+  const [isBulkConfirming, setIsBulkConfirming] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
+
   const [assignModalOrder, setAssignModalOrder] = useState<PendingPickupOrderItem | null>(null);
   const [assignHubId, setAssignHubId] = useState('');
   const [assignDriverId, setAssignDriverId] = useState('');
   const [assignNote, setAssignNote] = useState('');
   const [assignError, setAssignError] = useState<string | null>(null);
   const [isAssigning, setIsAssigning] = useState(false);
+  const [availableDrivers, setAvailableDrivers] = useState<AvailablePickupDriverItem[]>([]);
+  const [assignDetectedZone, setAssignDetectedZone] = useState<{ id: string; name: string } | null>(null);
+  const [loadingAvailableDrivers, setLoadingAvailableDrivers] = useState(false);
+
+  // Auto-Assign (VRP First-Mile) selection & modal state
+  const [selectedDispatchOrderIds, setSelectedDispatchOrderIds] = useState<string[]>([]);
+  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
+  const [autoAssignLoading, setAutoAssignLoading] = useState(false);
+  const [autoAssignCommitting, setAutoAssignCommitting] = useState(false);
+  const [autoAssignPreview, setAutoAssignPreview] = useState<AutoAssignPreviewResponse | null>(null);
+  const [autoAssignError, setAutoAssignError] = useState<string | null>(null);
+  const [autoAssignPayload, setAutoAssignPayload] = useState<{ depotId?: string; orderIds?: string[] }>({});
+  const [autoAssignScopeLabel, setAutoAssignScopeLabel] = useState('');
 
   const [detailTask, setDetailTask] = useState<PickupTaskDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -187,16 +218,299 @@ export default function PickupsPage() {
     loadPickupTasks();
   };
 
-  // Compatible drivers for Assign modal based on selected target Hub's region
-  const eligibleDrivers = useMemo(() => {
-    const selectedHub = depots.find((d) => d.id === assignHubId);
-    const depotRegionMap = new Map(depots.map((d) => [d.id, d.regionId]));
-    return drivers.filter((drv) => {
-      if (!selectedHub?.regionId) return true;
-      const drvRegion = drv.depotId ? depotRegionMap.get(drv.depotId) : undefined;
-      return !drvRegion || drvRegion === selectedHub.regionId;
+  // Only CREATED orders can be approved (CONFIRMED)
+  const approvableOrders = useMemo(
+    () => pendingOrders.filter((o) => o.status === 'CREATED'),
+    [pendingOrders],
+  );
+
+  // CONFIRMED + DOOR_PICKUP orders can be auto-dispatched via VRP
+  const dispatchableOrders = useMemo(
+    () => pendingOrders.filter((o) => o.status === 'CONFIRMED' && o.pickupMethod === 'DOOR_PICKUP'),
+    [pendingOrders],
+  );
+
+  // Keep selections synced with currently visible rows
+  useEffect(() => {
+    const validApproveIds = new Set(approvableOrders.map((o) => o.id));
+    setSelectedOrderIds((prev) => {
+      const next = prev.filter((id) => validApproveIds.has(id));
+      return next.length === prev.length ? prev : next;
     });
-  }, [drivers, depots, assignHubId]);
+  }, [approvableOrders]);
+
+  useEffect(() => {
+    const validDispatchIds = new Set(dispatchableOrders.map((o) => o.id));
+    setSelectedDispatchOrderIds((prev) => {
+      const next = prev.filter((id) => validDispatchIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [dispatchableOrders]);
+
+  const selectedOrders = useMemo(() => {
+    const idSet = new Set(selectedOrderIds);
+    return approvableOrders.filter((o) => idSet.has(o.id));
+  }, [approvableOrders, selectedOrderIds]);
+
+  const allApprovableSelected =
+    approvableOrders.length > 0 && selectedOrderIds.length === approvableOrders.length;
+  const allDispatchableSelected =
+    dispatchableOrders.length > 0 && selectedDispatchOrderIds.length === dispatchableOrders.length;
+
+  const selectableOrdersCount = approvableOrders.length + dispatchableOrders.length;
+  const totalSelectedCount = selectedOrderIds.length + selectedDispatchOrderIds.length;
+  const allSelectableSelected =
+    selectableOrdersCount > 0 && totalSelectedCount === selectableOrdersCount;
+  const someSelectableSelected =
+    totalSelectedCount > 0 && totalSelectedCount < selectableOrdersCount;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someSelectableSelected;
+    }
+  }, [someSelectableSelected]);
+
+  const toggleSelectOrder = (order: PendingPickupOrderItem) => {
+    if (order.status === 'CREATED') {
+      setSelectedOrderIds((prev) =>
+        prev.includes(order.id) ? prev.filter((id) => id !== order.id) : [...prev, order.id],
+      );
+    } else if (order.status === 'CONFIRMED' && order.pickupMethod === 'DOOR_PICKUP') {
+      setSelectedDispatchOrderIds((prev) =>
+        prev.includes(order.id) ? prev.filter((id) => id !== order.id) : [...prev, order.id],
+      );
+    }
+  };
+
+  const toggleSelectAllApprovable = () => {
+    if (allApprovableSelected) {
+      setSelectedOrderIds([]);
+    } else {
+      setSelectedOrderIds(approvableOrders.map((o) => o.id));
+    }
+  };
+
+  const toggleSelectAllDispatchable = () => {
+    if (allDispatchableSelected) {
+      setSelectedDispatchOrderIds([]);
+    } else {
+      setSelectedDispatchOrderIds(dispatchableOrders.map((o) => o.id));
+    }
+  };
+
+  const toggleSelectAllRows = () => {
+    if (allSelectableSelected) {
+      setSelectedOrderIds([]);
+      setSelectedDispatchOrderIds([]);
+    } else {
+      setSelectedOrderIds(approvableOrders.map((o) => o.id));
+      setSelectedDispatchOrderIds(dispatchableOrders.map((o) => o.id));
+    }
+  };
+
+  const openBulkConfirmModal = () => {
+    if (selectedOrders.length === 0) return;
+    const defaultHub = pendingHubFilter || selectedOrders[0]?.pickupDepotId || selectedOrders[0]?.depotId || depots[0]?.id || '';
+    const hasOrderWithoutHub = selectedOrders.some((o) => !o.pickupDepotId && !o.depotId);
+    setBulkHubMode(pendingHubFilter || hasOrderWithoutHub ? 'override' : 'per_order');
+    setBulkHubId(defaultHub);
+    setBulkNote('');
+    setBulkProgress(null);
+    setBulkConfirmOpen(true);
+  };
+
+  const handleBulkConfirmOrders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedOrders.length === 0 || isBulkConfirming) return;
+
+    if (bulkHubMode === 'override' && !bulkHubId) {
+      toast.warning('Thiếu thông tin', 'Vui lòng chọn Hub tiếp nhận chung cho các đơn đã chọn.');
+      return;
+    }
+
+    setIsBulkConfirming(true);
+    setBulkProgress({ done: 0, total: selectedOrders.length });
+
+    let successCount = 0;
+    const failedItems: Array<{ code: string; reason: string }> = [];
+    const fallbackHubId = bulkHubId || pendingHubFilter || depots[0]?.id || '';
+
+    try {
+      for (let i = 0; i < selectedOrders.length; i++) {
+        const order = selectedOrders[i];
+        const resolvedHubId =
+          bulkHubMode === 'override'
+            ? bulkHubId
+            : order.pickupDepotId || order.depotId || fallbackHubId;
+
+        if (!resolvedHubId) {
+          failedItems.push({ code: order.code, reason: 'Thiếu Hub tiếp nhận' });
+          setBulkProgress({ done: i + 1, total: selectedOrders.length });
+          continue;
+        }
+
+        try {
+          await confirmOrderForPickup(order.id, {
+            pickupDepotId: resolvedHubId,
+            note: bulkNote.trim() || undefined,
+          });
+          successCount += 1;
+        } catch (err) {
+          const reason = err instanceof ApiError ? err.message : 'Lỗi không xác định';
+          failedItems.push({ code: order.code, reason });
+        }
+        setBulkProgress({ done: i + 1, total: selectedOrders.length });
+      }
+
+      if (successCount > 0 && failedItems.length === 0) {
+        toast.success(
+          `Đã duyệt thành công ${successCount} đơn hàng`,
+          'Tất cả đơn đã chọn đã chuyển sang trạng thái CONFIRMED.',
+        );
+      } else if (successCount > 0 && failedItems.length > 0) {
+        toast.warning(
+          `Đã duyệt ${successCount}/${selectedOrders.length} đơn`,
+          `Lỗi ${failedItems.length} đơn: ${failedItems
+            .slice(0, 3)
+            .map((f) => `${f.code} (${f.reason})`)
+            .join(', ')}`,
+        );
+      } else {
+        toast.error(
+          'Duyệt hàng loạt thất bại',
+          failedItems[0] ? `${failedItems[0].code}: ${failedItems[0].reason}` : 'Không thể duyệt các đơn đã chọn.',
+        );
+      }
+
+      setBulkConfirmOpen(false);
+      setSelectedOrderIds([]);
+      handleRefreshAll();
+    } finally {
+      setIsBulkConfirming(false);
+      setBulkProgress(null);
+    }
+  };
+
+  // Load real-time driver capacity & zone match whenever Assign Modal opens or Hub changes
+  useEffect(() => {
+    if (!assignModalOrder) {
+      setAvailableDrivers([]);
+      setAssignDetectedZone(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingAvailableDrivers(true);
+    fetchAvailablePickupDrivers({
+      depotId: assignHubId || undefined,
+      pickupLat: assignModalOrder.pickupLatitude,
+      pickupLng: assignModalOrder.pickupLongitude,
+      weightKg: assignModalOrder.weightKg,
+      volumeM3: assignModalOrder.volumeM3,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setAvailableDrivers(res.data);
+        setAssignDetectedZone(res.detectedZone);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Failed to fetch available pickup drivers:', err);
+        setAvailableDrivers([]);
+        setAssignDetectedZone(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAvailableDrivers(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [assignModalOrder, assignHubId]);
+
+  const selectedAssignDriver = useMemo(
+    () => availableDrivers.find((d) => d.userId === assignDriverId) ?? null,
+    [availableDrivers, assignDriverId],
+  );
+
+  const runAutoAssignPreview = useCallback(
+    async (payload: { depotId?: string; orderIds?: string[] }) => {
+      setAutoAssignLoading(true);
+      setAutoAssignError(null);
+      try {
+        const res = await previewAutoAssignPickups(payload);
+        setAutoAssignPreview(res);
+      } catch (err) {
+        const msg =
+          err instanceof ApiError
+            ? err.message
+            : 'Không thể tính toán phương án tự động phân công';
+        setAutoAssignError(msg);
+        setAutoAssignPreview(null);
+      } finally {
+        setAutoAssignLoading(false);
+      }
+    },
+    [],
+  );
+
+  const openAutoAssignModal = () => {
+    const selectedHub = depots.find((d) => d.id === pendingHubFilter);
+    const payload: { depotId?: string; orderIds?: string[] } = {};
+    let scopeLabel = '';
+
+    if (selectedDispatchOrderIds.length > 0) {
+      payload.orderIds = [...selectedDispatchOrderIds];
+      if (pendingHubFilter) payload.depotId = pendingHubFilter;
+      scopeLabel = `${selectedDispatchOrderIds.length} đơn CONFIRMED (Lấy tận nơi) đã chọn`;
+    } else {
+      if (pendingHubFilter) payload.depotId = pendingHubFilter;
+      scopeLabel = selectedHub
+        ? `Tất cả đơn chờ lấy thuộc ${selectedHub.name}`
+        : 'Tất cả đơn CONFIRMED (Lấy tận nơi) trên toàn hệ thống';
+    }
+
+    setAutoAssignPayload(payload);
+    setAutoAssignScopeLabel(scopeLabel);
+    setAutoAssignPreview(null);
+    setAutoAssignError(null);
+    setAutoAssignOpen(true);
+    void runAutoAssignPreview(payload);
+  };
+
+  const handleConfirmAutoAssign = async (note: string) => {
+    if (!autoAssignPreview || autoAssignPreview.plans.length === 0 || autoAssignCommitting) return;
+    setAutoAssignCommitting(true);
+    setAutoAssignError(null);
+    try {
+      const res = await commitAutoAssignPickups({
+        depotId: autoAssignPayload.depotId,
+        assignments: autoAssignPreview.plans.map((p) => ({
+          driverId: p.driverId,
+          orderIds: p.orderIds,
+          targetHubId: p.depotId,
+          note: note.trim() || undefined,
+        })),
+      });
+      toast.success(
+        `Đã tự động phân công ${res.totalAssignedOrders} đơn hàng`,
+        `Giao cho ${res.driversUsedCount} tài xế lấy hàng theo lộ trình VRP tối ưu.`,
+      );
+      setAutoAssignOpen(false);
+      setAutoAssignPreview(null);
+      setSelectedDispatchOrderIds([]);
+      setActiveTab('tasks');
+      handleRefreshAll();
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Không thể xác nhận phân công tự động. Vui lòng tính toán lại.';
+      setAutoAssignError(msg);
+      toast.error('Xác nhận phân công thất bại', msg);
+    } finally {
+      setAutoAssignCommitting(false);
+    }
+  };
 
   const openConfirmModal = (order: PendingPickupOrderItem) => {
     setConfirmModalOrder(order);
@@ -325,13 +639,27 @@ export default function PickupsPage() {
             Duyệt đơn khách hàng tạo online, phân công tài xế đến lấy hàng và theo dõi bàn giao về Hub.
           </p>
         </div>
-        <button
-          onClick={handleRefreshAll}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer self-start"
-        >
-          <RefreshCw size={15} className={loadingPending || loadingTasks ? 'animate-spin' : ''} />
-          Làm mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={openAutoAssignModal}
+            disabled={pendingSummary.confirmedDoorCount === 0 && selectedDispatchOrderIds.length === 0}
+            id="btn-open-auto-assign-vrp"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#D92D20] hover:bg-[#B42318] text-white text-sm font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+          >
+            <Sparkles size={15} />
+            {selectedDispatchOrderIds.length > 0
+              ? `Tự động phân công VRP (${selectedDispatchOrderIds.length} đơn)`
+              : `Tự động phân công (VRP)`}
+          </button>
+          <button
+            onClick={handleRefreshAll}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <RefreshCw size={15} className={loadingPending || loadingTasks ? 'animate-spin' : ''} />
+            Làm mới
+          </button>
+        </div>
       </div>
 
       {/* KPI Summary Cards */}
@@ -466,6 +794,109 @@ export default function PickupsPage() {
               </select>
             </div>
 
+            {/* Bulk Approve & Auto-Dispatch Toolbars */}
+            {!loadingPending && (approvableOrders.length > 0 || dispatchableOrders.length > 0 || pendingSummary.confirmedDoorCount > 0) && (
+              <div className="space-y-2">
+                {approvableOrders.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-sky-50/80 border border-sky-200/80">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllApprovable}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-800 hover:text-sky-950 cursor-pointer"
+                        id="btn-toggle-select-all-pickups"
+                      >
+                        <CheckSquare size={15} className="text-sky-600" />
+                        {allApprovableSelected
+                          ? `Bỏ chọn tất cả (${approvableOrders.length})`
+                          : `Chọn tất cả đơn chờ duyệt (${approvableOrders.length})`}
+                      </button>
+                      <span className="text-xs text-slate-600">
+                        Đã chọn{' '}
+                        <strong className="text-slate-900">{selectedOrderIds.length}</strong> /{' '}
+                        {approvableOrders.length} đơn chờ duyệt
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {selectedOrderIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrderIds([])}
+                          className="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={openBulkConfirmModal}
+                        disabled={selectedOrderIds.length === 0}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                        id="btn-bulk-confirm-pickups"
+                      >
+                        <CheckCircle2 size={14} />
+                        Duyệt {selectedOrderIds.length > 0 ? `${selectedOrderIds.length} đơn đã chọn` : 'đơn đã chọn'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(dispatchableOrders.length > 0 || pendingSummary.confirmedDoorCount > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-rose-50/70 border border-rose-200/80">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {dispatchableOrders.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllDispatchable}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 hover:text-rose-950 cursor-pointer"
+                          id="btn-toggle-select-all-dispatchable"
+                        >
+                          <CheckSquare size={15} className="text-[#D92D20]" />
+                          {allDispatchableSelected
+                            ? `Bỏ chọn tất cả đơn chờ lấy (${dispatchableOrders.length})`
+                            : `Chọn tất cả đơn chờ lấy (${dispatchableOrders.length})`}
+                        </button>
+                      )}
+                      <span className="text-xs text-slate-600">
+                        {selectedDispatchOrderIds.length > 0 ? (
+                          <>
+                            Đã chọn{' '}
+                            <strong className="text-slate-900">{selectedDispatchOrderIds.length}</strong> đơn lấy tận nơi để chạy VRP
+                          </>
+                        ) : (
+                          <>
+                            Có <strong className="text-slate-900">{pendingSummary.confirmedDoorCount}</strong> đơn CONFIRMED (Lấy tận nơi) sẵn sàng điều phối tự động
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {selectedDispatchOrderIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDispatchOrderIds([])}
+                          className="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={openAutoAssignModal}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#D92D20] hover:bg-[#B42318] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        id="btn-toolbar-auto-assign-vrp"
+                      >
+                        <Sparkles size={14} />
+                        {selectedDispatchOrderIds.length > 0
+                          ? `Tự động phân công VRP (${selectedDispatchOrderIds.length} đơn)`
+                          : 'Tự động phân công tất cả (VRP)'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Table */}
             {loadingPending ? (
               <div className="py-12 text-center text-sm text-slate-500">Đang tải danh sách đơn hàng...</div>
@@ -484,6 +915,22 @@ export default function PickupsPage() {
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
                     <tr>
+                      <th className="w-10 px-3 py-2.5 text-center">
+                        <input
+                          ref={selectAllCheckboxRef}
+                          type="checkbox"
+                          checked={allSelectableSelected}
+                          disabled={selectableOrdersCount === 0}
+                          onChange={toggleSelectAllRows}
+                          aria-label="Chọn tất cả đơn có thể duyệt hoặc điều phối"
+                          title={
+                            selectableOrdersCount > 0
+                              ? `Chọn tất cả ${selectableOrdersCount} đơn trên trang này`
+                              : 'Không có đơn khả dụng trên trang này'
+                          }
+                          className="w-4 h-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer disabled:opacity-40"
+                        />
+                      </th>
                       <th className="px-3 py-2.5">Mã vận đơn</th>
                       <th className="px-3 py-2.5">Shop / Điểm lấy hàng</th>
                       <th className="px-3 py-2.5">Hình thức &amp; Hub</th>
@@ -493,8 +940,47 @@ export default function PickupsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pendingOrders.map((order) => (
-                      <tr key={order.id} className="hover:bg-slate-50/70">
+                    {pendingOrders.map((order) => {
+                      const isApprovable = order.status === 'CREATED';
+                      const isDispatchable =
+                        order.status === 'CONFIRMED' && order.pickupMethod === 'DOOR_PICKUP';
+                      const isSelected = isApprovable
+                        ? selectedOrderIds.includes(order.id)
+                        : isDispatchable
+                          ? selectedDispatchOrderIds.includes(order.id)
+                          : false;
+                      return (
+                      <tr
+                        key={order.id}
+                        className={
+                          isSelected
+                            ? isApprovable
+                              ? 'bg-sky-50/50 hover:bg-sky-50/80'
+                              : 'bg-rose-50/50 hover:bg-rose-50/80'
+                            : 'hover:bg-slate-50/70'
+                        }
+                      >
+                        <td className="w-10 px-3 py-3 align-top text-center">
+                          {isApprovable || isDispatchable ? (
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectOrder(order)}
+                              aria-label={
+                                isApprovable
+                                  ? `Chọn duyệt đơn ${order.code}`
+                                  : `Chọn điều phối tự động đơn ${order.code}`
+                              }
+                              className={`w-4 h-4 mt-0.5 rounded border-slate-300 cursor-pointer ${
+                                isApprovable
+                                  ? 'text-sky-600 focus:ring-sky-500'
+                                  : 'text-[#D92D20] focus:ring-[#D92D20]'
+                              }`}
+                            />
+                          ) : (
+                            <span className="text-slate-300 text-xs select-none">—</span>
+                          )}
+                        </td>
                         <td className="px-3 py-3 align-top">
                           <div className="font-mono font-semibold text-slate-900">{order.code}</div>
                           <div className="text-xs text-slate-500 mt-0.5">{formatDateTime(order.createdAt)}</div>
@@ -565,7 +1051,8 @@ export default function PickupsPage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -862,6 +1349,135 @@ export default function PickupsPage() {
         </div>
       )}
 
+      {/* Bulk Confirm Orders Modal */}
+      {bulkConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Duyệt hàng loạt ({selectedOrders.length} đơn hàng)
+              </h2>
+              <button
+                type="button"
+                disabled={isBulkConfirming}
+                onClick={() => setBulkConfirmOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-40"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleBulkConfirmOrders} className="p-5 space-y-4">
+              <div className="bg-slate-50 rounded-lg p-3 space-y-2">
+                <p className="text-xs font-semibold text-slate-700">
+                  Danh sách đơn sẽ chuyển sang CONFIRMED ({selectedOrders.length}):
+                </p>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {selectedOrders.map((o) => (
+                    <span
+                      key={o.id}
+                      className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[11px] font-medium text-slate-800"
+                    >
+                      {o.code}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Cách chọn Hub tiếp nhận lấy hàng
+                </label>
+                <div className="space-y-2 text-xs text-slate-700">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="bulkHubMode"
+                      value="per_order"
+                      checked={bulkHubMode === 'per_order'}
+                      onChange={() => setBulkHubMode('per_order')}
+                      className="mt-0.5 text-sky-600 focus:ring-sky-500"
+                    />
+                    <span>
+                      <strong className="text-slate-900">Giữ nguyên Hub đề xuất của từng đơn</strong>{' '}
+                      (nếu đơn chưa có Hub sẽ dùng Hub dự phòng bên dưới)
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="bulkHubMode"
+                      value="override"
+                      checked={bulkHubMode === 'override'}
+                      onChange={() => setBulkHubMode('override')}
+                      className="mt-0.5 text-sky-600 focus:ring-sky-500"
+                    />
+                    <span>
+                      <strong className="text-slate-900">Áp dụng chung 1 Hub tiếp nhận</strong> cho toàn bộ{' '}
+                      {selectedOrders.length} đơn đã chọn
+                    </span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    {bulkHubMode === 'override'
+                      ? 'Hub tiếp nhận chung *'
+                      : 'Hub dự phòng (cho đơn chưa có Hub)'}
+                  </label>
+                  <select
+                    value={bulkHubId}
+                    onChange={(e) => setBulkHubId(e.target.value)}
+                    required={bulkHubMode === 'override'}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">-- Chọn Hub --</option>
+                    {depots.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Ghi chú duyệt đơn (áp dụng cho tất cả)
+                </label>
+                <textarea
+                  rows={2}
+                  value={bulkNote}
+                  onChange={(e) => setBulkNote(e.target.value)}
+                  placeholder="Tùy chọn..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkConfirmOpen(false)}
+                  disabled={isBulkConfirming}
+                  className="px-4 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  disabled={isBulkConfirming}
+                  className="px-4 py-2 text-sm rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium disabled:opacity-50 cursor-pointer"
+                  id="btn-submit-bulk-confirm"
+                >
+                  {isBulkConfirming && bulkProgress
+                    ? `Đang duyệt ${bulkProgress.done}/${bulkProgress.total}...`
+                    : `Xác nhận duyệt ${selectedOrders.length} đơn`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Assign Pickup Driver Modal */}
       {assignModalOrder && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -888,14 +1504,26 @@ export default function PickupsPage() {
                 </div>
               )}
 
-              <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1">
-                <p className="font-semibold text-slate-900">
-                  {assignModalOrder.senderName} · {assignModalOrder.senderPhone}
-                </p>
+              <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-slate-900">
+                    {assignModalOrder.senderName} · {assignModalOrder.senderPhone}
+                  </p>
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-800">
+                    {assignModalOrder.weightKg} kg
+                  </span>
+                </div>
                 <p className="text-slate-600 flex items-start gap-1">
                   <MapPin size={13} className="shrink-0 mt-0.5 text-[#D92D20]" />
                   <span>{assignModalOrder.pickupAddress}</span>
                 </p>
+                {assignDetectedZone && (
+                  <div className="pt-0.5">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[11px]">
+                      Khu vực lấy hàng: {assignDetectedZone.name}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -921,22 +1549,93 @@ export default function PickupsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Tài xế lấy hàng (cùng khu vực Hub) <span className="text-red-500">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Tài xế lấy hàng (tải trọng trống thực tế) <span className="text-red-500">*</span>
+                  </label>
+                  {loadingAvailableDrivers && (
+                    <span className="text-[11px] text-slate-500">Đang kiểm tra tải trọng...</span>
+                  )}
+                </div>
                 <select
                   value={assignDriverId}
                   onChange={(e) => setAssignDriverId(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  disabled={loadingAvailableDrivers}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white disabled:bg-slate-50"
                 >
-                  <option value="">-- Chọn tài xế ({eligibleDrivers.length} khả dụng) --</option>
-                  {eligibleDrivers.map((drv) => (
-                    <option key={drv.userId} value={drv.userId}>
-                      {drv.fullName} · {drv.licensePlate} ({drv.vehicleType}) [{drv.currentShiftStatus}]
-                    </option>
-                  ))}
+                  <option value="">
+                    -- Chọn tài xế ({availableDrivers.filter((d) => d.canAccept).length}/{availableDrivers.length} đủ điều kiện) --
+                  </option>
+                  {availableDrivers.map((drv) => {
+                    const zoneText =
+                      drv.zoneNames.length > 0 ? `[${drv.zoneNames.join(', ')}]` : '[Chưa gán Zone]';
+                    const preferredTag = drv.isPreferredZone ? '★ Cùng Zone · ' : '';
+                    const reasonSuffix =
+                      !drv.canAccept && drv.unavailableReason ? ` — ${drv.unavailableReason}` : '';
+                    return (
+                      <option key={drv.userId} value={drv.userId} disabled={!drv.canAccept}>
+                        {preferredTag}
+                        {drv.fullName} · {zoneText} · Trống {drv.remainingWeightKg}/{drv.maxWeightKg} kg ({drv.activePickupCount} đơn)
+                        {reasonSuffix}
+                      </option>
+                    );
+                  })}
                 </select>
+
+                {selectedAssignDriver && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">
+                          {selectedAssignDriver.fullName} ({selectedAssignDriver.licensePlate})
+                        </span>
+                        {selectedAssignDriver.isPreferredZone && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px]">
+                            ★ Cùng Zone
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-slate-600">
+                        Đang giữ {selectedAssignDriver.currentPickupWeightKg} kg ({selectedAssignDriver.activePickupCount} đơn) · Trống{' '}
+                        <strong className="text-emerald-700">
+                          {selectedAssignDriver.remainingWeightKg}/{selectedAssignDriver.maxWeightKg} kg
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden flex">
+                      <div
+                        style={{
+                          width: `${
+                            selectedAssignDriver.maxWeightKg > 0
+                              ? Math.min(
+                                  100,
+                                  (selectedAssignDriver.currentPickupWeightKg /
+                                    selectedAssignDriver.maxWeightKg) *
+                                    100,
+                                )
+                              : 0
+                          }%`,
+                        }}
+                        className="h-full bg-slate-500"
+                      />
+                      <div
+                        style={{
+                          width: `${
+                            selectedAssignDriver.maxWeightKg > 0
+                              ? Math.min(
+                                  100,
+                                  (assignModalOrder.weightKg / selectedAssignDriver.maxWeightKg) *
+                                    100,
+                                )
+                              : 0
+                          }%`,
+                        }}
+                        className="h-full bg-emerald-500"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1148,6 +1847,20 @@ export default function PickupsPage() {
           </div>
         </div>
       )}
+      {/* Auto-Assign VRP Preview Modal */}
+      <AutoAssignPreviewModal
+        isOpen={autoAssignOpen}
+        loading={autoAssignLoading}
+        isCommitting={autoAssignCommitting}
+        preview={autoAssignPreview}
+        error={autoAssignError}
+        scopeLabel={autoAssignScopeLabel}
+        onClose={() => {
+          if (!autoAssignCommitting) setAutoAssignOpen(false);
+        }}
+        onRecalculate={() => void runAutoAssignPreview(autoAssignPayload)}
+        onConfirm={(note) => void handleConfirmAutoAssign(note)}
+      />
     </div>
   );
 }

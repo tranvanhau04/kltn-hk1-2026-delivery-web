@@ -10,7 +10,7 @@ const API_BASE =
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-import type { OrderStatus, CodSettlementStatus, Driver, User, Region } from '@/types/domain';
+import type { Order, OrderStatus, CodSettlementStatus, Driver, User, Region } from '@/types/domain';
 
 export interface ApiOrder {
   id: string;
@@ -342,6 +342,63 @@ export async function updateOrder(id: string, data: Partial<ApiOrder>): Promise<
     method: 'PATCH',
     body: JSON.stringify(data),
   });
+}
+
+export interface ApiOrderTimelineItem {
+  id: string;
+  status: OrderStatus;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ApiOrderPickupTaskBrief {
+  id: string;
+  status: string;
+  driverId: string;
+  driverName: string | null;
+  driverPhone: string | null;
+  driverLicensePlate: string | null;
+  targetHubId: string;
+  targetHubName: string | null;
+  pickupPhotoUrl: string | null;
+  failureReason: string | null;
+  assignedAt: string | null;
+  startedAt: string | null;
+  pickedUpAt: string | null;
+  handedOverAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ApiOrderDetail extends Order {
+  source?: 'ADMIN' | 'EXCEL' | 'ONLINE';
+  pickupMethod?: 'DOOR_PICKUP' | 'DROP_OFF_AT_HUB';
+  serviceType?: 'STANDARD' | 'EXPRESS';
+  feePayer?: 'SENDER' | 'RECEIVER';
+  pickupAddress?: string | null;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  pickedUpAt?: string | null;
+  hubArrivedAt?: string | null;
+  updatedAt?: string;
+  itemName?: string | null;
+  declaredValue?: number;
+  insuranceFee?: number;
+  driverCollectAmount?: number;
+  pickupDepot?: { id: string; name: string; address?: string; regionId?: string } | null;
+  customer?: { id: string; fullName: string; phone?: string; email?: string | null } | null;
+  driverPhone?: string | null;
+  driverLicensePlate?: string | null;
+  pickupDriverName?: string | null;
+  pickupDriverPhone?: string | null;
+  pickupDriverLicensePlate?: string | null;
+  zoneName?: string | null;
+  timeline?: ApiOrderTimelineItem[];
+  pickupTasks?: ApiOrderPickupTaskBrief[];
+}
+
+/** Fetch full single order detail (3PL sender/hub/driver/timeline/pickupTasks) */
+export async function fetchOrderDetail(orderId: string): Promise<ApiOrderDetail> {
+  return apiFetch<ApiOrderDetail>(`/orders/${encodeURIComponent(orderId)}`);
 }
 
 /** Fetch POD data for a specific order */
