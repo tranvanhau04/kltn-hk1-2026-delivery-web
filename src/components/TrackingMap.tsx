@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, Circle, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { connectSocket, disconnectSocket, onDriverLocationUpdated, type DriverLocationUpdate } from '@/lib/socketClient';
+import { connectSocket, onDriverLocationUpdated, type DriverLocationUpdate } from '@/lib/socketClient';
 import type { Driver } from '@/types/domain';
 import type { ApiLiveDriver, ApiDriverRouteTodayResponse } from '@/lib/api';
 
@@ -615,7 +615,6 @@ export default function TrackingMap({
       unsubscribe();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
-      disconnectSocket();
     };
   }, []);
 

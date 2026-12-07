@@ -38,7 +38,7 @@ export function getSocketUrl(): string {
  * Connect to backend Socket.io gateway with auth token
  */
 export function connectSocket(token: string): Socket {
-  if (socket?.connected) {
+  if (socket && (socket.connected || socket.active)) {
     return socket;
   }
 

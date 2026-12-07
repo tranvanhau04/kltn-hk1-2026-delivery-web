@@ -32,8 +32,14 @@ export type OrderStatus =
   | 'PICKING_UP'
   | 'PICKED_UP'
   | 'AT_HUB'
+  | 'READY_FOR_TRANSFER'
+  | 'IN_TRANSFER'
   | 'RETURNING'
   | 'RETURNED';
+
+export type HubTransferDirection = 'FORWARD' | 'RETURN';
+export type HubTransferStatus = 'CREATED' | 'IN_TRANSIT' | 'ARRIVED' | 'CANCELLED';
+export type RouteScope = 'INTRA_HUB' | 'INTRA_REGION' | 'INTER_REGION';
 
 export type PickupTaskStatus =
   | 'ASSIGNED'
@@ -49,7 +55,7 @@ export type PickupMethod = 'DOOR_PICKUP' | 'DROP_OFF_AT_HUB';
 export type ServiceType = 'STANDARD' | 'EXPRESS';
 export type FeePayer = 'SENDER' | 'RECEIVER';
 export type CustomerAddressType = 'PICKUP' | 'DELIVERY' | 'BOTH';
-export type PricingZoneScope = 'INTRA_CITY' | 'INTER_ZONE' | 'INTER_REGION';
+export type PricingZoneScope = 'INTRA_CITY' | 'INTER_ZONE' | 'INTRA_REGION' | 'INTER_REGION';
 export type CodSettlementStatus =
   | 'NONE'
   | 'PENDING_COLLECTION'
@@ -157,8 +163,12 @@ export interface Order {
   code: string;
   dispatcherId?: string; // FK → USER.id
   zoneId?: string; // FK → ZONE.id (nullable)
-  depotId?: string; // FK → DEPOT.id (nullable)
+  depotId?: string; // FK → DEPOT.id (nullable) - Delivery Hub
   depot?: Depot;
+  pickupDepotId?: string | null;
+  pickupDepot?: DepotBrief | null;
+  currentDepotId?: string | null;
+  currentDepot?: DepotBrief | null;
   receiverName: string;
   receiverPhone: string;
   deliveryAddress: string;
@@ -444,14 +454,24 @@ export interface PublicPricingRule {
   effectiveTo: string | null;
 }
 
+export interface DepotBrief {
+  id: string;
+  name: string;
+  regionId?: string;
+  address?: string;
+  contactPhone?: string | null;
+}
+
 export interface OrderPricingSnapshot {
   ruleId?: string;
   ruleCode?: string;
   serviceType?: string;
   zoneScope?: string;
+  routeScope?: RouteScope;
+  requiresTransfer?: boolean;
   distanceKm?: number;
   straightLineKm?: number;
-  distanceSource?: 'OSRM_DRIVING' | 'HAVERSINE_FALLBACK_1_35X' | string;
+  distanceSource?: 'OSRM_DRIVING' | 'HAVERSINE_FALLBACK_1_35X' | 'HAVERSINE_NATIONWIDE' | string;
   isFallbackDistance?: boolean;
   fallbackReason?: string | null;
   baseFee?: number;
@@ -473,18 +493,23 @@ export interface PricingEstimateResponse {
   ruleName: string;
   serviceType: ServiceType;
   zoneScope: PricingZoneScope;
+  routeScope?: RouteScope;
+  requiresTransfer?: boolean;
   feePayer: FeePayer;
   weightKg: number;
   declaredValue: number;
   codAmount: number;
   distanceKm: number;
   straightLineKm: number;
-  distanceSource: 'OSRM_DRIVING' | 'HAVERSINE_FALLBACK_1_35X';
+  distanceSource: 'OSRM_DRIVING' | 'HAVERSINE_FALLBACK_1_35X' | 'HAVERSINE_NATIONWIDE';
   isFallbackDistance: boolean;
   fallbackReason: string | null;
   maxAllowedKm: number;
   nearestPickupHubId: string;
   nearestDeliveryHubId: string;
+  pickupDepot?: DepotBrief | null;
+  deliveryDepot?: DepotBrief | null;
+  currentDepot?: DepotBrief | null;
   pickupHubStraightKm: number;
   deliveryHubStraightKm: number;
   baseFee: number;
@@ -528,6 +553,14 @@ export interface CustomerOrder {
   codSettlementStatus: CodSettlementStatus;
   pricingRuleId: string | null;
   pricingSnapshot: OrderPricingSnapshot | null;
+  pickupDepotId?: string | null;
+  depotId?: string | null;
+  currentDepotId?: string | null;
+  pickupDepot?: DepotBrief | null;
+  deliveryDepot?: DepotBrief | null;
+  currentDepot?: DepotBrief | null;
+  routeScope?: RouteScope | null;
+  requiresTransfer?: boolean;
   returnReason?: string | null;
   notes: string | null;
   createdAt: string;
@@ -572,6 +605,9 @@ export interface PublicTrackingData {
   itemName: string | null;
   weightKg: number;
   returnReason?: string | null;
+  pickupDepotName?: string | null;
+  currentDepotName?: string | null;
+  deliveryDepotName?: string | null;
   sender: {
     name: string | null;
     area: string | null;

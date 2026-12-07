@@ -129,9 +129,9 @@ function AdminShopDebtsPage() {
       if (!searchTerm.trim()) return true;
       const q = searchTerm.trim().toLowerCase();
       return (
-        row.shop.fullName.toLowerCase().includes(q) ||
-        row.shop.phone.toLowerCase().includes(q) ||
-        (row.shop.email || '').toLowerCase().includes(q)
+        (row.shop?.fullName ?? '').toLowerCase().includes(q) ||
+        (row.shop?.phone ?? '').toLowerCase().includes(q) ||
+        (row.shop?.email ?? '').toLowerCase().includes(q)
       );
     });
   }, [shopRows, onlyWithDebt, searchTerm]);
@@ -180,7 +180,7 @@ function AdminShopDebtsPage() {
     referenceCode: string;
     note: string;
   }) => {
-    if (!selectedShopId) return;
+    if (!selectedShopId || submittingPayment) return;
     setSubmittingPayment(true);
     try {
       const res = await recordManualShopDebtPayment(selectedShopId, payload);

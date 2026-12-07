@@ -1034,15 +1034,33 @@ export default function CreateOrderPage() {
             ) : estimate ? (
               <div className="p-5 rounded-2xl bg-white border-2 border-slate-200 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                  <span className="badge bg-[#FFF0F0] text-[#D94A4A]">
-                    {estimate.ruleName} · {estimate.ruleCode}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="badge bg-[#FFF0F0] text-[#D94A4A]">
+                      {estimate.ruleName} · {estimate.ruleCode}
+                    </span>
+                    {estimate.pickupDepot && estimate.deliveryDepot && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                        {estimate.pickupDepot.name}
+                        {estimate.pickupDepot.id !== estimate.deliveryDepot.id
+                          ? ` → ${estimate.deliveryDepot.name}`
+                          : ''}
+                        {' • '}
+                        {estimate.routeScope === 'INTER_REGION'
+                          ? 'Liên miền'
+                          : estimate.routeScope === 'INTRA_REGION'
+                            ? 'Nội miền / Liên Hub'
+                            : 'Nội Hub'}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs text-slate-600 flex items-center gap-1.5">
                     <Navigation size={13} className="text-[#FA7070]" />
                     <strong>{estimate.distanceKm} km</strong> (
                     {estimate.distanceSource === 'OSRM_DRIVING'
                       ? 'Khoảng cách đường bộ OSRM'
-                      : 'Ước tính dự phòng Haversine × 1.35'}
+                      : estimate.distanceSource === 'HAVERSINE_NATIONWIDE'
+                        ? 'Tuyến đường dài toàn quốc (Haversine)'
+                        : 'Ước tính dự phòng Haversine × 1.35'}
                     )
                   </span>
                 </div>

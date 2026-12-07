@@ -158,8 +158,8 @@ function PublicTrackContent() {
                 <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
                   <MapPin size={13} /> Khu vực gửi hàng
                 </p>
-                <p className="font-semibold text-slate-900">{tracking.sender.name || 'Người gửi'}</p>
-                <p className="text-xs text-slate-600">{tracking.sender.area || 'Khu vực nội vùng'}</p>
+                <p className="font-semibold text-slate-900">{tracking.sender?.name || 'Người gửi'}</p>
+                <p className="text-xs text-slate-600">{tracking.sender?.area || 'Khu vực nội vùng'}</p>
               </div>
 
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
@@ -167,9 +167,9 @@ function PublicTrackContent() {
                   <MapPin size={13} /> Khu vực nhận hàng
                 </p>
                 <p className="font-semibold text-slate-900">
-                  {tracking.receiver.name} · <span className="font-mono">{tracking.receiver.phone}</span>
+                  {tracking.receiver?.name || 'Người nhận'} · <span className="font-mono">{tracking.receiver?.phone || '—'}</span>
                 </p>
-                <p className="text-xs text-slate-600">{tracking.receiver.area}</p>
+                <p className="text-xs text-slate-600">{tracking.receiver?.area || '—'}</p>
               </div>
 
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
@@ -185,6 +185,28 @@ function PublicTrackContent() {
                 </p>
               </div>
             </div>
+
+            {(tracking.pickupDepotName || tracking.currentDepotName || tracking.deliveryDepotName) && (
+              <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                <span className="font-semibold text-indigo-900">Tuyến Hub vận chuyển:</span>
+                {tracking.pickupDepotName && (
+                  <span className="text-slate-700">
+                    Hub lấy: <strong className="text-slate-900">{tracking.pickupDepotName}</strong>
+                  </span>
+                )}
+                {tracking.currentDepotName && (
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 font-semibold">
+                    Đang tại: {tracking.currentDepotName}
+                  </span>
+                )}
+                {tracking.deliveryDepotName && (
+                  <span className="text-slate-700">
+                    Hub giao đích:{' '}
+                    <strong className="text-indigo-800">{tracking.deliveryDepotName}</strong>
+                  </span>
+                )}
+              </div>
+            )}
 
             {(tracking.status === 'RETURNING' || tracking.status === 'RETURNED') && (
               <div
@@ -214,15 +236,15 @@ function PublicTrackContent() {
               <Clock size={17} className="text-[#FA7070]" /> Hành trình vận chuyển
             </h3>
 
-            {tracking.timeline.length === 0 ? (
+            {(tracking.timeline ?? []).length === 0 ? (
               <p className="text-sm text-slate-500">Chưa có cập nhật hành trình.</p>
             ) : (
               <ol className="space-y-5">
-                {tracking.timeline.map((stepItem, idx) => {
-                  const isLatest = idx === tracking.timeline.length - 1;
+                {(tracking.timeline ?? []).map((stepItem, idx) => {
+                  const isLatest = idx === (tracking.timeline ?? []).length - 1;
                   return (
                     <li key={`${stepItem.status}-${idx}`} className="relative pl-7">
-                      {idx < tracking.timeline.length - 1 && (
+                      {idx < (tracking.timeline ?? []).length - 1 && (
                         <span className="absolute left-[7px] top-5 bottom-[-22px] w-0.5 bg-slate-200" />
                       )}
                       <span

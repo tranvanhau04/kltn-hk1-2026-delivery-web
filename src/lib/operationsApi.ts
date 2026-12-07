@@ -232,6 +232,9 @@ export interface HubSortingOrderItem {
   driverCollectAmount: number;
   pickupDepotId: string | null;
   pickupDepot: { id: string; name: string; regionId: string } | null;
+  currentDepotId?: string | null;
+  currentDepot?: { id: string; name: string; regionId: string } | null;
+  deliveryDepot?: { id: string; name: string; regionId: string } | null;
   suggestedDeliveryDepotId: string | null;
   depotId: string | null;
   zoneId: string | null;
@@ -580,10 +583,14 @@ export async function sortHubOrderReady(payload: {
   note?: string;
 }): Promise<{
   success: boolean;
+  requiresTransfer?: boolean;
   order: {
     id: string;
     code: string;
     status: OrderStatus;
+    pickupDepotId?: string | null;
+    currentDepotId?: string | null;
+    currentHubName?: string;
     depotId: string;
     deliveryHubName: string;
     zoneId: string | null;

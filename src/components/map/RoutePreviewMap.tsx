@@ -31,6 +31,15 @@ const deliveryIcon = divIcon({
   iconAnchor: [14, 14],
 });
 
+function isValidPoint(pt?: MapPoint | null): pt is MapPoint {
+  return Boolean(
+    pt &&
+      Number.isFinite(pt.lat) &&
+      Number.isFinite(pt.lng) &&
+      !(pt.lat === 0 && pt.lng === 0),
+  );
+}
+
 function FitBoundsHelper({
   pickup,
   delivery,
@@ -42,8 +51,8 @@ function FitBoundsHelper({
 
   useEffect(() => {
     const pts: [number, number][] = [];
-    if (pickup) pts.push([pickup.lat, pickup.lng]);
-    if (delivery) pts.push([delivery.lat, delivery.lng]);
+    if (isValidPoint(pickup)) pts.push([pickup.lat, pickup.lng]);
+    if (isValidPoint(delivery)) pts.push([delivery.lat, delivery.lng]);
 
     if (pts.length === 2) {
       map.fitBounds(latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
@@ -60,10 +69,12 @@ export default function RoutePreviewMap({
   delivery,
   height = '260px',
 }: RoutePreviewMapProps) {
-  const center: [number, number] = pickup
-    ? [pickup.lat, pickup.lng]
-    : delivery
-      ? [delivery.lat, delivery.lng]
+  const validPickup = isValidPoint(pickup) ? pickup : null;
+  const validDelivery = isValidPoint(delivery) ? delivery : null;
+  const center: [number, number] = validPickup
+    ? [validPickup.lat, validPickup.lng]
+    : validDelivery
+      ? [validDelivery.lat, validDelivery.lng]
       : [10.798345, 106.711823];
 
   return (
@@ -73,23 +84,23 @@ export default function RoutePreviewMap({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://openstreetmap.org">OpenStreetMap</a>'
         />
-        <FitBoundsHelper pickup={pickup} delivery={delivery} />
-        {pickup && (
-          <Marker position={[pickup.lat, pickup.lng]} icon={pickupIcon}>
+        <FitBoundsHelper pickup={validPickup} delivery={validDelivery} />
+        {validPickup && (
+          <Marker position={[validPickup.lat, validPickup.lng]} icon={pickupIcon}>
             <Popup>
               <div className="text-xs">
                 <p className="font-semibold text-emerald-700">Điểm lấy hàng (A)</p>
-                {pickup.label && <p className="text-slate-600 mt-0.5">{pickup.label}</p>}
+                {validPickup.label && <p className="text-slate-600 mt-0.5">{validPickup.label}</p>}
               </div>
             </Popup>
           </Marker>
         )}
-        {delivery && (
-          <Marker position={[delivery.lat, delivery.lng]} icon={deliveryIcon}>
+        {validDelivery && (
+          <Marker position={[validDelivery.lat, validDelivery.lng]} icon={deliveryIcon}>
             <Popup>
               <div className="text-xs">
                 <p className="font-semibold text-rose-700">Điểm giao hàng (B)</p>
-                {delivery.label && <p className="text-slate-600 mt-0.5">{delivery.label}</p>}
+                {validDelivery.label && <p className="text-slate-600 mt-0.5">{validDelivery.label}</p>}
               </div>
             </Popup>
           </Marker>
