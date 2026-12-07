@@ -8,7 +8,9 @@ import {
   Image as ImageIcon, Weight, Box,
   FileText, DollarSign, Navigation,
   FileDown, Loader2, Printer,
-  RotateCcw, PackageCheck,
+  RotateCcw, PackageCheck, Store,
+  Warehouse, Package, Route as RouteIcon,
+  ShieldCheck, XCircle,
 } from 'lucide-react';
 import { DataTable, type ColumnDef, type FilterTab } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -18,6 +20,7 @@ import { useApp } from '@/context/AppContext';
 import { formatDateTime, formatCurrency, cn } from '@/lib/utils';
 import {
   fetchOrders,
+  fetchOrderDetail,
   fetchOrderStatusCounts,
   createOrder,
   updateOrder,
@@ -25,6 +28,7 @@ import {
   exportOrdersExcel,
   startOrderReturnApi,
   completeOrderReturnApi,
+  type ApiOrderDetail,
   type ApiPodData,
 } from '@/lib/api';
 import type { Order, OrderStatus } from '@/types/domain';
@@ -38,89 +42,245 @@ const ImportExcelModal = dynamic(() => import('@/components/orders/ImportExcelMo
 const WaybillModal = dynamic(() => import('@/components/orders/WaybillModal').then((m) => m.WaybillModal), { ssr: false });
 const EditOrderModal = dynamic(() => import('@/components/orders/EditOrderModal').then((m) => m.EditOrderModal), { ssr: false });
 
-// ─── Delivery Progress Stepper ───────────────────────────────────
-const STEPS: { key: OrderStatus[]; label: string; icon: React.ReactNode }[] = [
-  { key: ['NEW'],         label: 'Đã tạo',     icon: <FileText size={14} /> },
-  { key: ['ASSIGNED'],    label: 'Đã giao TX', icon: <User size={14} /> },
-  { key: ['IN_TRANSIT'],  label: 'Đang giao',  icon: <Truck size={14} /> },
-  { key: ['DELIVERED'],   label: 'Hoàn thành', icon: <CheckCircle size={14} /> },
-];
-const FAILED_STEPS: { key: OrderStatus[]; label: string; icon: React.ReactNode }[] = [
-  { key: ['NEW'],         label: 'Đã tạo',     icon: <FileText size={14} /> },
-  { key: ['ASSIGNED'],    label: 'Đã giao TX', icon: <User size={14} /> },
-  { key: ['IN_TRANSIT'],  label: 'Đang giao',  icon: <Truck size={14} /> },
-  { key: ['FAILED', 'RESCHEDULED'], label: 'Thất bại / Dời lịch', icon: <AlertCircle size={14} /> },
-];
-
-const RETURN_STEPS: { key: OrderStatus[]; label: string; icon: React.ReactNode }[] = [
-  { key: ['IN_TRANSIT'], label: 'Giao hàng', icon: <Truck size={14} /> },
-  { key: ['FAILED'], label: 'Giao thất bại', icon: <AlertCircle size={14} /> },
-  { key: ['RETURNING'], label: 'Đang hoàn', icon: <RotateCcw size={14} /> },
-  { key: ['RETURNED'], label: 'Đã hoàn Shop', icon: <PackageCheck size={14} /> },
-];
-
-const STATUS_STEP_INDEX: Record<string, number> = {
-  NEW: 0,
-  ASSIGNED: 1,
-  IN_TRANSIT: 2,
-  DELIVERED: 3,
-  FAILED: 3,
-  RESCHEDULED: 3,
-  RETURNING: 2,
-  RETURNED: 3,
+// ─── Full 3PL Delivery Progress Stepper ──────────────────────────
+const COD_SETTLEMENT_LABELS: Record<string, { label: string; color: string }> = {
+  NONE: { label: 'Không có COD', color: 'bg-slate-100 text-slate-600' },
+  PENDING_COLLECTION: { label: 'Chờ thu COD', color: 'bg-amber-50 text-amber-700 border border-amber-200' },
+  COLLECTED_BY_DRIVER: { label: 'Tài xế đã thu COD', color: 'bg-sky-50 text-sky-700 border border-sky-200' },
+  SHORTFALL_PENDING_REVIEW: { label: 'Thiếu COD – Chờ xử lý', color: 'bg-red-50 text-red-700 border border-red-200' },
+  RECONCILED_AT_HUB: { label: 'Đã đối soát Hub (Sẵn sàng chi)', color: 'bg-indigo-50 text-indigo-700 border border-indigo-200' },
+  RETURN_FEE_PENDING: { label: 'Chờ đối soát phí hoàn', color: 'bg-orange-50 text-orange-700 border border-orange-200' },
+  PAYOUT_PROCESSING: { label: 'Đang lập phiếu chi COD', color: 'bg-purple-50 text-purple-700 border border-purple-200' },
+  PAID_TO_SENDER: { label: 'Đã chuyển COD cho Shop', color: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
+  SETTLED_BY_OFFSET: { label: 'Đã quyết toán cấn trừ nợ', color: 'bg-teal-50 text-teal-700 border border-teal-200' },
 };
 
-function DeliveryProgressStepper({ status }: { status: OrderStatus }) {
-  const isReturn = status === 'RETURNING' || status === 'RETURNED';
-  const steps = isReturn
-    ? RETURN_STEPS
-    : ['FAILED', 'RESCHEDULED'].includes(status)
-    ? FAILED_STEPS
-    : STEPS;
-  const currentStep = STATUS_STEP_INDEX[status] ?? 0;
-  const isFailed = ['FAILED', 'RESCHEDULED'].includes(status);
+const SOURCE_LABELS: Record<string, string> = {
+  ONLINE: 'Shop tạo Online',
+  ADMIN: 'Tạo thủ công (Nội bộ)',
+  EXCEL: 'Nhập từ Excel',
+};
+
+interface ProgressStep {
+  key: string;
+  label: string;
+  subLabel?: string;
+  icon: React.ReactNode;
+}
+
+const FULL_3PL_STEPS: ProgressStep[] = [
+  { key: 'CREATED', label: 'Tạo đơn', icon: <FileText size={14} /> },
+  { key: 'CONFIRMED', label: 'Xác nhận', icon: <CheckCircle size={14} /> },
+  { key: 'PICKUP', label: 'Lấy hàng', icon: <Package size={14} /> },
+  { key: 'AT_HUB', label: 'Nhập kho Hub', icon: <Warehouse size={14} /> },
+  { key: 'NEW', label: 'Chờ VRP', icon: <RouteIcon size={14} /> },
+  { key: 'DELIVERING', label: 'Giao hàng', icon: <Truck size={14} /> },
+  { key: 'DELIVERED', label: 'Hoàn thành', icon: <PackageCheck size={14} /> },
+];
+
+const DIRECT_LAST_MILE_STEPS: ProgressStep[] = [
+  { key: 'NEW', label: 'Chờ VRP', icon: <RouteIcon size={14} /> },
+  { key: 'ASSIGNED', label: 'Đã gán TX', icon: <User size={14} /> },
+  { key: 'IN_TRANSIT', label: 'Đang giao', icon: <Truck size={14} /> },
+  { key: 'DELIVERED', label: 'Hoàn thành', icon: <PackageCheck size={14} /> },
+];
+
+const FIRST_MILE_STATUSES = new Set<string>([
+  'CREATED',
+  'CONFIRMED',
+  'PICKUP_ASSIGNED',
+  'PICKING_UP',
+  'PICKED_UP',
+  'AT_HUB',
+]);
+
+function get3plStepIndex(status: OrderStatus): number {
+  switch (status) {
+    case 'CREATED':
+      return 0;
+    case 'CONFIRMED':
+      return 1;
+    case 'PICKUP_ASSIGNED':
+    case 'PICKING_UP':
+    case 'PICKED_UP':
+      return 2;
+    case 'AT_HUB':
+      return 3;
+    case 'NEW':
+      return 4;
+    case 'ASSIGNED':
+    case 'IN_TRANSIT':
+      return 5;
+    case 'DELIVERED':
+    case 'FAILED':
+    case 'RESCHEDULED':
+    case 'RETURNING':
+    case 'RETURNED':
+      return 6;
+    default:
+      return 0;
+  }
+}
+
+function getPickupSubLabel(status: OrderStatus, pickupMethod?: string): string | undefined {
+  if (pickupMethod === 'DROP_OFF_AT_HUB') return 'Tự gửi Hub';
+  if (status === 'PICKUP_ASSIGNED') return 'Chờ lấy';
+  if (status === 'PICKING_UP') return 'Đang lấy';
+  if (status === 'PICKED_UP') return 'Đã lấy hàng';
+  return undefined;
+}
+
+function getDeliveringSubLabel(status: OrderStatus): string | undefined {
+  if (status === 'ASSIGNED') return 'Đã gán TX';
+  if (status === 'IN_TRANSIT') return 'Đang giao';
+  return undefined;
+}
+
+function DeliveryProgressStepper({
+  status,
+  source,
+  pickupMethod,
+  hasFirstMileHistory,
+}: {
+  status: OrderStatus;
+  source?: string;
+  pickupMethod?: string;
+  hasFirstMileHistory?: boolean;
+}) {
+  if (status === 'CANCELLED') {
+    return (
+      <div className="flex items-center gap-2.5 p-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs">
+        <XCircle size={16} className="text-slate-500 shrink-0" />
+        <span className="font-medium">Đơn hàng đã bị hủy và dừng xử lý trên hệ thống.</span>
+      </div>
+    );
+  }
+
+  const isReturnFlow = status === 'RETURNING' || status === 'RETURNED';
+  const isFailed = status === 'FAILED' || status === 'RESCHEDULED';
+  const isFull3pl =
+    source === 'ONLINE' ||
+    hasFirstMileHistory ||
+    FIRST_MILE_STATUSES.has(status) ||
+    isReturnFlow;
+
+  let steps: ProgressStep[];
+  let currentStep: number;
+
+  if (isReturnFlow) {
+    steps = [
+      { key: 'FIRST_MILE', label: 'Lấy & Nhập Hub', icon: <Warehouse size={14} /> },
+      { key: 'DELIVERING', label: 'Đi giao', icon: <Truck size={14} /> },
+      { key: 'FAILED', label: 'Giao thất bại', icon: <AlertCircle size={14} /> },
+      { key: 'RETURNING', label: 'Đang hoàn', icon: <RotateCcw size={14} /> },
+      { key: 'RETURNED', label: 'Đã hoàn Shop', icon: <PackageCheck size={14} /> },
+    ];
+    currentStep = status === 'RETURNING' ? 3 : 4;
+  } else if (isFull3pl) {
+    steps = FULL_3PL_STEPS.map((st) => {
+      if (st.key === 'PICKUP') {
+        return { ...st, subLabel: getPickupSubLabel(status, pickupMethod) };
+      }
+      if (st.key === 'DELIVERING') {
+        return { ...st, subLabel: getDeliveringSubLabel(status) };
+      }
+      if (st.key === 'DELIVERED' && isFailed) {
+        return {
+          key: 'FAILED',
+          label: status === 'RESCHEDULED' ? 'Hẹn giao lại' : 'Giao thất bại',
+          icon: <AlertCircle size={14} />,
+        };
+      }
+      return st;
+    });
+    currentStep = get3plStepIndex(status);
+  } else {
+    steps = DIRECT_LAST_MILE_STEPS.map((st) => {
+      if (st.key === 'DELIVERED' && isFailed) {
+        return {
+          key: 'FAILED',
+          label: status === 'RESCHEDULED' ? 'Hẹn giao lại' : 'Giao thất bại',
+          icon: <AlertCircle size={14} />,
+        };
+      }
+      return st;
+    });
+    currentStep =
+      status === 'NEW' ? 0 : status === 'ASSIGNED' ? 1 : status === 'IN_TRANSIT' ? 2 : 3;
+  }
 
   return (
-    <div className="flex items-center gap-0">
-      {steps.map((step, i) => {
-        const done = i < currentStep;
-        const active = i === currentStep;
-        const isLast = i === steps.length - 1;
-        return (
-          <React.Fragment key={i}>
-            <div className="flex flex-col items-center gap-1.5 min-w-0">
-              <div className={cn(
-                'w-7 h-7 rounded-md flex items-center justify-center border transition-colors',
-                done  ? 'bg-slate-900 border-slate-900 text-white' :
-                active && isFailed ? 'bg-red-50 border-red-200 text-[#D92D20]' :
-                active ? 'bg-slate-100 border-slate-900 text-slate-900' :
-                'bg-white border-slate-200 text-slate-300'
-              )}>
-                {step.icon}
+    <div className="overflow-x-auto pb-1">
+      <div className="flex items-start min-w-[520px]">
+        {steps.map((step, i) => {
+          const done = i < currentStep;
+          const active = i === currentStep;
+          const isLast = i === steps.length - 1;
+          const isErrorStep = active && isFailed;
+          const isReturnActive = active && isReturnFlow;
+          const isSuccessComplete =
+            active && (status === 'DELIVERED' || status === 'RETURNED');
+
+          return (
+            <React.Fragment key={step.key}>
+              <div className="flex flex-col items-center gap-1 min-w-[68px]">
+                <div
+                  className={cn(
+                    'w-8 h-8 rounded-lg flex items-center justify-center border transition-colors',
+                    done
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : isErrorStep
+                      ? 'bg-red-50 border-red-300 text-[#D92D20]'
+                      : isSuccessComplete
+                      ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                      : isReturnActive
+                      ? 'bg-orange-50 border-orange-400 text-orange-700'
+                      : active
+                      ? 'bg-[#D92D20]/10 border-[#D92D20] text-[#D92D20] shadow-xs'
+                      : 'bg-white border-slate-200 text-slate-300',
+                  )}
+                >
+                  {done ? <CheckCircle size={14} /> : step.icon}
+                </div>
+                <span
+                  className={cn(
+                    'text-[11px] text-center leading-tight px-0.5',
+                    done
+                      ? 'text-emerald-800 font-medium'
+                      : isErrorStep
+                      ? 'text-[#D92D20] font-semibold'
+                      : isReturnActive
+                      ? 'text-orange-700 font-semibold'
+                      : active
+                      ? 'text-slate-900 font-semibold'
+                      : 'text-slate-400',
+                  )}
+                >
+                  {step.label}
+                </span>
+                {step.subLabel && (
+                  <span className="text-[10px] text-slate-500 font-medium leading-none">
+                    {step.subLabel}
+                  </span>
+                )}
               </div>
-              <span className={cn(
-                'text-[10px] text-center leading-tight px-1',
-                done ? 'text-slate-900 font-medium' :
-                active ? (isFailed ? 'text-[#D92D20] font-semibold' : 'text-slate-900 font-semibold') :
-                'text-slate-400'
-              )}>
-                {step.label}
-              </span>
-            </div>
-            {!isLast && (
-              <div className={cn(
-                'flex-1 h-[1.5px] mx-1.5 mb-5',
-                done ? 'bg-slate-900' : 'bg-slate-200'
-              )} />
-            )}
-          </React.Fragment>
-        );
-      })}
+              {!isLast && (
+                <div
+                  className={cn(
+                    'flex-1 h-[2px] mt-4 mx-1 rounded-full',
+                    done ? 'bg-emerald-500' : 'bg-slate-200',
+                  )}
+                />
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-// ─── Order Detail Modal (Frame 06) ───────────────────────────────
+// ─── Order Detail Modal (Full 3PL Info & Timeline) ───────────────
 function OrderDetailModal({
   order,
   onClose,
@@ -138,23 +298,41 @@ function OrderDetailModal({
   onStartReturn?: () => void;
   onCompleteReturn?: () => void;
 }) {
-  const isDelivered = order.status === 'DELIVERED';
+  const [detail, setDetail] = useState<ApiOrderDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(true);
+
+  const activeOrder: ApiOrderDetail = detail ?? order;
+  const isDelivered = activeOrder.status === 'DELIVERED';
   const isTerminal =
-    order.status === 'DELIVERED' ||
-    order.status === 'RETURNED' ||
-    order.status === 'CANCELLED';
-  const needsGeoReview = order.isGeocoded === false;
-  const isEligibleForPod = order.status === 'DELIVERED' || order.status === 'FAILED';
+    activeOrder.status === 'DELIVERED' ||
+    activeOrder.status === 'RETURNED' ||
+    activeOrder.status === 'CANCELLED';
+  const needsGeoReview = activeOrder.isGeocoded === false;
+  const isEligibleForPod = activeOrder.status === 'DELIVERED' || activeOrder.status === 'FAILED';
 
   const [podData, setPodData] = useState<ApiPodData | null>(null);
   const [podLoading, setPodLoading] = useState(isEligibleForPod);
   const [imgError, setImgError] = useState(false);
 
-  // Fetch POD khi mở modal
+  // Fetch full order detail (3PL sender/hub/drivers/timeline/pickupTasks) + POD
   useEffect(() => {
     let isCancelled = false;
+    setDetailLoading(true);
+    fetchOrderDetail(order.id)
+      .then((data) => {
+        if (!isCancelled) {
+          setDetail(data);
+          setDetailLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setDetailLoading(false);
+        }
+      });
 
     if (isEligibleForPod) {
+      setPodLoading(true);
       fetchOrderPod(order.id)
         .then((data) => {
           if (!isCancelled) {
@@ -168,6 +346,8 @@ function OrderDetailModal({
             setPodLoading(false);
           }
         });
+    } else {
+      setPodLoading(false);
     }
 
     return () => {
@@ -175,21 +355,43 @@ function OrderDetailModal({
     };
   }, [order.id, isEligibleForPod]);
 
-  // Construct full photo URL: Nếu đã là URL tuyệt đối (S3 Presigned URL) thì dùng trực tiếp
   const apiHost = process.env.NEXT_PUBLIC_API_URL
     ? process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '')
     : 'http://localhost:3001';
   const fullPhotoUrl = podData?.photoUrl
-    ? (podData.photoUrl.startsWith('http://') || podData.photoUrl.startsWith('https://')
-        ? podData.photoUrl
-        : `${apiHost}${podData.photoUrl}`)
+    ? podData.photoUrl.startsWith('http://') || podData.photoUrl.startsWith('https://')
+      ? podData.photoUrl
+      : `${apiHost}${podData.photoUrl}`
     : null;
+
+  const latestPickupPhotoUrl =
+    detail?.pickupTasks?.find((t) => t.pickupPhotoUrl)?.pickupPhotoUrl ?? null;
+
+  const timeline = detail?.timeline ?? [];
+  const hasFirstMileHistory = timeline.some((ev) => FIRST_MILE_STATUSES.has(ev.status));
+  const codBadge =
+    COD_SETTLEMENT_LABELS[activeOrder.codSettlementStatus ?? 'NONE'] ??
+    COD_SETTLEMENT_LABELS.NONE;
+
+  const senderName = activeOrder.senderName || detail?.customer?.fullName || null;
+  const senderPhone = activeOrder.senderPhone || detail?.customer?.phone || null;
+  const senderEmail = detail?.customer?.email || null;
+  const deliveryFee = Number(activeOrder.deliveryFee ?? 0);
+  const insuranceFee = Number(activeOrder.insuranceFee ?? 0);
+  const codAmount = Number(activeOrder.codAmount ?? 0);
+  const driverCollectAmount =
+    activeOrder.driverCollectAmount !== undefined && activeOrder.driverCollectAmount !== null
+      ? Number(activeOrder.driverCollectAmount)
+      : activeOrder.feePayer === 'RECEIVER'
+      ? codAmount + deliveryFee + insuranceFee
+      : codAmount;
+
   return (
     <Modal
       isOpen
       onClose={onClose}
-      title={`Chi tiết đơn hàng – ${order.code}`}
-      subtitle={`Tạo lúc ${formatDateTime(order.createdAt)}`}
+      title={`Chi tiết đơn hàng – ${activeOrder.code}`}
+      subtitle={`Tạo lúc ${formatDateTime(activeOrder.createdAt)}`}
       size="xl"
       footer={
         <>
@@ -208,7 +410,7 @@ function OrderDetailModal({
               <Navigation size={15} /> Định vị lại
             </button>
           )}
-          {order.status === 'FAILED' && onStartReturn && (
+          {activeOrder.status === 'FAILED' && onStartReturn && (
             <button
               onClick={onStartReturn}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium transition-colors"
@@ -217,7 +419,7 @@ function OrderDetailModal({
               <RotateCcw size={15} /> Bắt đầu hoàn hàng
             </button>
           )}
-          {order.status === 'RETURNING' && onCompleteReturn && (
+          {activeOrder.status === 'RETURNING' && onCompleteReturn && (
             <button
               onClick={onCompleteReturn}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
@@ -232,222 +434,430 @@ function OrderDetailModal({
         </>
       }
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Left Column */}
-        <div className="space-y-5">
-          {/* Customer Info */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5">Thông tin khách hàng</h3>
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-                <div className="w-8 h-8 rounded-md bg-white border border-slate-200 flex items-center justify-center shrink-0">
-                  <User size={14} className="text-slate-600" />
-                </div>
-                <div>
-                  <p className="text-[11px] text-slate-400">Người nhận</p>
-                  <p className="text-sm font-medium text-slate-900">{order.receiverName}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-                <div className="w-8 h-8 rounded-md bg-white border border-slate-200 flex items-center justify-center shrink-0">
-                  <Phone size={14} className="text-slate-600" />
-                </div>
-                <div>
-                  <p className="text-[11px] text-slate-400">Số điện thoại</p>
-                  <p className="text-sm font-medium text-slate-900 tabular-nums">{order.receiverPhone}</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-                <div className="w-8 h-8 rounded-md bg-white border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
-                  <MapPin size={14} className="text-slate-600" />
-                </div>
-                <div>
-                  <p className="text-[11px] text-slate-400">Địa chỉ giao hàng</p>
-                  <p className="text-sm font-medium text-slate-900">{order.deliveryAddress}</p>
-                  <p className="text-xs font-mono text-slate-400 mt-0.5 tabular-nums">
-                    {Number(order.latitude || 0).toFixed(4)}, {Number(order.longitude || 0).toFixed(4)}
-                  </p>
-                  {needsGeoReview && (
-                    <p className="text-[11px] text-amber-700 font-medium mt-1 flex items-center gap-1">
-                      <AlertCircle size={11} /> Tọa độ chưa geocode – cần xác nhận lại
-                    </p>
-                  )}
-                </div>
-              </div>
-              {order.driverName && (
-                <div className="flex items-center gap-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-                  <div className="w-8 h-8 rounded-md bg-indigo-50 border border-indigo-200/80 flex items-center justify-center shrink-0">
-                    <Truck size={14} className="text-indigo-600" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-slate-400">Tài xế phụ trách</p>
-                    <p className="text-sm font-medium text-slate-900">{order.driverName}</p>
-                  </div>
-                </div>
-              )}
-              {order.notes && (
-                <div className="p-3 bg-amber-50/70 rounded-lg border border-amber-200">
-                  <p className="text-[11px] text-amber-800 font-semibold mb-0.5">Ghi chú</p>
-                  <p className="text-xs text-amber-700">{order.notes}</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Delivery Progress */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5">Tiến độ giao hàng</h3>
-            <div className="p-4 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-              <div className="mb-3.5 flex items-center justify-between">
-                <StatusBadge status={order.status} />
-                {order.estimatedDelivery && (
-                  <div className="flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-                    <Clock size={12} /> {formatDateTime(order.estimatedDelivery)}
-                  </div>
-                )}
-              </div>
-              <DeliveryProgressStepper status={order.status} />
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column */}
-        <div className="space-y-5">
-          {/* Package Specs */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5">Thông số kiện hàng</h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg text-center">
-                <Weight size={18} className="text-slate-600 mx-auto mb-1" />
-                <p className="text-lg font-semibold text-slate-900 tabular-nums">{order.weightKg}</p>
-                <p className="text-xs text-slate-500">kg</p>
-              </div>
-              <div className="p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg text-center">
-                <Box size={18} className="text-indigo-600 mx-auto mb-1" />
-                <p className="text-lg font-semibold text-slate-900 tabular-nums">{order.volumeM3}</p>
-                <p className="text-xs text-slate-500">m³</p>
-              </div>
-              <div className="col-span-2 p-3 bg-slate-50/70 border border-slate-200/70 rounded-lg">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <DollarSign size={15} className="text-emerald-600" />
-                    <span className="text-xs font-medium text-slate-600">COD thu hộ</span>
-                  </div>
-                  <span className="text-base font-semibold text-slate-900 tabular-nums">
-                    {order.codAmount > 0 ? formatCurrency(order.codAmount) : '–'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Proof of Delivery */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5">Bằng chứng giao hàng (POD)</h3>
-            {podLoading ? (
-              /* Skeleton shimmer khi đang load */
-              <div className="h-32 bg-slate-100 rounded-lg animate-pulse" />
-            ) : isDelivered && fullPhotoUrl && !imgError ? (
-              /* Ảnh POD thực tế */
-              <div className="rounded-lg overflow-hidden border border-slate-200">
-                <div className="relative h-48 bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={fullPhotoUrl}
-                    alt="Proof of delivery"
-                    className="w-full h-full object-contain"
-                    loading="lazy"
-                    onError={() => setImgError(true)}
-                  />
-                </div>
-                <div className="p-3 bg-emerald-50/70 border-t border-emerald-200/80">
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <CheckCircle size={14} />
-                    <span className="text-xs font-medium tabular-nums">
-                      Xác nhận lúc {podData?.confirmedAt ? formatDateTime(podData.confirmedAt) : '—'}
-                    </span>
-                  </div>
-                  {podData?.codCollected !== undefined && podData.codCollected > 0 && (
-                    <p className="text-xs text-emerald-700 mt-1 tabular-nums">
-                      COD đã thu: {formatCurrency(podData.codCollected)}
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : isDelivered && imgError ? (
-              /* Ảnh lỗi / không tải được */
-              <div className="flex flex-col items-center justify-center h-28 bg-red-50/70 rounded-lg border border-red-200 gap-1.5">
-                <AlertCircle size={20} className="text-red-400" />
-                <p className="text-xs text-red-600">Ảnh POD không tải được</p>
-              </div>
-            ) : order.status === 'RETURNING' || order.status === 'RETURNED' ? (
-              /* Đơn đang hoàn / đã hoàn */
-              <div
-                className={cn(
-                  'p-3.5 rounded-lg border',
-                  order.status === 'RETURNED'
-                    ? 'bg-stone-50 border-stone-200'
-                    : 'bg-orange-50/80 border-orange-200',
-                )}
-              >
-                <div
+      <div className="space-y-5">
+        {/* Top Bar: Badges + Full 3PL Progress Stepper */}
+        <div className="p-4 bg-slate-50/80 border border-slate-200/80 rounded-xl space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={activeOrder.status} />
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                {SOURCE_LABELS[activeOrder.source ?? 'ADMIN'] ?? activeOrder.source}
+              </span>
+              {activeOrder.pickupMethod && (
+                <span
                   className={cn(
-                    'flex items-center gap-2 mb-1.5',
-                    order.status === 'RETURNED' ? 'text-stone-700' : 'text-orange-700',
+                    'text-[11px] font-medium px-2 py-0.5 rounded',
+                    activeOrder.pickupMethod === 'DOOR_PICKUP'
+                      ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70'
+                      : 'bg-teal-50 text-teal-700 border border-teal-200/70',
                   )}
                 >
-                  {order.status === 'RETURNED' ? <PackageCheck size={15} /> : <RotateCcw size={15} />}
-                  <span className="text-xs font-semibold">
-                    {order.status === 'RETURNED'
-                      ? 'Đã hoàn hàng về Shop (Chờ quyết toán phí hoàn)'
-                      : 'Đang vận chuyển hoàn hàng về Shop'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700">
-                  <span className="font-medium">Lý do hoàn:</span>{' '}
-                  {order.returnReason || 'Chưa ghi nhận lý do'}
-                </p>
-              </div>
-            ) : order.status === 'FAILED' ? (
-              /* Đơn thất bại */
-              <div className="p-3.5 bg-red-50/70 rounded-lg border border-red-200">
-                <div className="flex items-center gap-2 text-[#D92D20] mb-1.5">
-                  <AlertCircle size={15} />
-                  <span className="text-xs font-semibold">Giao hàng thất bại</span>
-                </div>
-                <p className="text-xs text-red-600">
-                  {podData?.failureReason ?? order.notes ?? 'Không liên lạc được khách hàng'}
-                </p>
-              </div>
-            ) : (
-              /* Chưa giao */
-              <div className="flex flex-col items-center justify-center h-28 bg-slate-50/70 rounded-lg border border-dashed border-slate-200 gap-1.5">
-                <ImageIcon size={20} className="text-slate-300" />
-                <p className="text-xs text-slate-400">Chưa có ảnh POD</p>
-              </div>
-            )}
+                  {activeOrder.pickupMethod === 'DOOR_PICKUP' ? 'Lấy tận nơi' : 'Tự gửi tại Hub'}
+                </span>
+              )}
+              {activeOrder.serviceType && (
+                <span
+                  className={cn(
+                    'text-[11px] font-medium px-2 py-0.5 rounded',
+                    activeOrder.serviceType === 'EXPRESS'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200/70'
+                      : 'bg-slate-100 text-slate-700',
+                  )}
+                >
+                  {activeOrder.serviceType === 'EXPRESS' ? 'Hỏa tốc (EXPRESS)' : 'Tiêu chuẩn (STANDARD)'}
+                </span>
+              )}
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                {activeOrder.feePayer === 'RECEIVER' ? 'Người nhận trả cước' : 'Shop trả cước'}
+              </span>
+            </div>
+            <span className={cn('text-[11px] font-semibold px-2.5 py-0.5 rounded-full', codBadge.color)}>
+              {codBadge.label}
+            </span>
           </div>
 
-          {/* Order meta */}
-          <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-lg space-y-2">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-500">Mã đơn</span>
-              <span className="font-semibold text-slate-900 font-mono tabular-nums">{order.code}</span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-500">Khu vực</span>
-              <span className="font-medium text-slate-700">{order.zoneId ?? '–'}</span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-500">Ngày tạo</span>
-              <span className="font-medium text-slate-700 tabular-nums">{formatDateTime(order.createdAt)}</span>
-            </div>
-            {order.estimatedDelivery && (
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-500">Dự kiến giao</span>
-                <span className="font-medium text-slate-700 tabular-nums">{formatDateTime(order.estimatedDelivery)}</span>
+          <DeliveryProgressStepper
+            status={activeOrder.status}
+            source={activeOrder.source}
+            pickupMethod={activeOrder.pickupMethod}
+            hasFirstMileHistory={hasFirstMileHistory}
+          />
+        </div>
+
+        {/* Main 2-Column Details */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Left Column: Sender / Receiver / Hubs & Drivers */}
+          <div className="space-y-4">
+            {/* Sender / Shop Info */}
+            {(senderName || activeOrder.pickupAddress || detail?.pickupDepot) && (
+              <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <Store size={13} className="text-indigo-600" />
+                    Người gửi / Shop &amp; Điểm lấy hàng
+                  </h3>
+                  {detail?.pickupDepot?.name && (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                      {detail.pickupDepot.name}
+                    </span>
+                  )}
+                </div>
+                <div className="text-sm font-semibold text-slate-900">
+                  {senderName || 'Đơn nội bộ / Không gắn Shop'}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                  {senderPhone && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Phone size={12} className="text-slate-400" /> {senderPhone}
+                    </span>
+                  )}
+                  {senderEmail && (
+                    <span className="text-slate-500">· {senderEmail}</span>
+                  )}
+                </div>
+                {activeOrder.pickupAddress && (
+                  <p className="text-xs text-slate-700 flex items-start gap-1.5 pt-0.5">
+                    <MapPin size={12} className="text-indigo-500 shrink-0 mt-0.5" />
+                    <span>{activeOrder.pickupAddress}</span>
+                  </p>
+                )}
+                {activeOrder.pickupLatitude && activeOrder.pickupLongitude && (
+                  <p className="text-[11px] font-mono text-slate-400 pl-4 tabular-nums">
+                    GPS lấy: {Number(activeOrder.pickupLatitude).toFixed(4)}, {Number(activeOrder.pickupLongitude).toFixed(4)}
+                  </p>
+                )}
+                {detail?.pickupDriverName && (
+                  <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Tài xế lấy hàng:</span>
+                    <span className="font-medium text-slate-900">
+                      {detail.pickupDriverName}
+                      {detail.pickupDriverLicensePlate ? ` (${detail.pickupDriverLicensePlate})` : ''}
+                      {detail.pickupDriverPhone ? ` · ${detail.pickupDriverPhone}` : ''}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
+
+            {/* Receiver & Delivery Info */}
+            <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <User size={13} className="text-[#D92D20]" />
+                  Người nhận &amp; Điểm giao hàng
+                </h3>
+                {activeOrder.depot?.name && (
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-teal-50 text-teal-700">
+                    {activeOrder.depot.name}
+                  </span>
+                )}
+              </div>
+              <div className="text-sm font-semibold text-slate-900">{activeOrder.receiverName}</div>
+              <div className="text-xs text-slate-600 inline-flex items-center gap-1 tabular-nums">
+                <Phone size={12} className="text-slate-400" /> {activeOrder.receiverPhone}
+              </div>
+              <p className="text-xs text-slate-700 flex items-start gap-1.5 pt-0.5">
+                <MapPin size={12} className="text-[#D92D20] shrink-0 mt-0.5" />
+                <span>{activeOrder.deliveryAddress}</span>
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pl-4 text-[11px]">
+                <span className="font-mono text-slate-400 tabular-nums">
+                  GPS giao: {Number(activeOrder.latitude || 0).toFixed(4)}, {Number(activeOrder.longitude || 0).toFixed(4)}
+                </span>
+                {detail?.zoneName && (
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-medium">
+                    {detail.zoneName}
+                  </span>
+                )}
+              </div>
+              {needsGeoReview && (
+                <p className="text-[11px] text-amber-700 font-medium flex items-center gap-1 pl-4">
+                  <AlertCircle size={11} /> Tọa độ chưa geocode – cần xác nhận lại
+                </p>
+              )}
+              {activeOrder.driverName && (
+                <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs">
+                  <span className="text-slate-500">Tài xế giao hàng:</span>
+                  <span className="font-medium text-slate-900">
+                    {activeOrder.driverName}
+                    {detail?.driverLicensePlate ? ` (${detail.driverLicensePlate})` : ''}
+                    {detail?.driverPhone ? ` · ${detail.driverPhone}` : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Notes & Return Reason */}
+            {activeOrder.returnReason && (
+              <div className="p-3 bg-orange-50/80 rounded-xl border border-orange-200 text-xs">
+                <p className="text-orange-800 font-semibold mb-0.5">Lý do hoàn hàng</p>
+                <p className="text-orange-700">{activeOrder.returnReason}</p>
+              </div>
+            )}
+            {activeOrder.notes && (
+              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 text-xs">
+                <p className="text-amber-800 font-semibold mb-0.5">Ghi chú đơn hàng</p>
+                <p className="text-amber-700">{activeOrder.notes}</p>
+              </div>
+            )}
+
+            {/* Status History Timeline */}
+            <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <Clock size={13} className="text-slate-500" />
+                  Hành trình trạng thái ({timeline.length})
+                </h3>
+                {detailLoading && <Loader2 size={13} className="animate-spin text-slate-400" />}
+              </div>
+
+              {detailLoading && timeline.length === 0 ? (
+                <div className="h-16 bg-slate-100 rounded-lg animate-pulse" />
+              ) : timeline.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">Chưa có lịch sử chuyển trạng thái.</p>
+              ) : (
+                <div className="space-y-2.5 border-l-2 border-slate-200 pl-3.5 ml-1 max-h-56 overflow-y-auto pr-1">
+                  {[...timeline].reverse().map((ev, idx) => (
+                    <div key={ev.id} className="relative text-xs">
+                      <span
+                        className={cn(
+                          'w-2.5 h-2.5 rounded-full absolute -left-[20px] top-1 border-2 border-white',
+                          idx === 0 ? 'bg-[#D92D20]' : 'bg-slate-400',
+                        )}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge status={ev.status} />
+                        <span className="text-[11px] text-slate-400 tabular-nums">
+                          {formatDateTime(ev.createdAt)}
+                        </span>
+                      </div>
+                      {ev.note && <p className="text-slate-600 mt-0.5 leading-snug">{ev.note}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Package Specs, Financial Breakdown & Photos/POD */}
+          <div className="space-y-4">
+            {/* Package & Financials */}
+            <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-3">
+              <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Package size={13} className="text-slate-600" />
+                Thông số kiện hàng &amp; Cước phí
+              </h3>
+
+              <div className="p-2.5 bg-white border border-slate-200/80 rounded-lg text-xs">
+                <span className="text-slate-500">Tên hàng hóa:</span>{' '}
+                <span className="font-semibold text-slate-900">
+                  {activeOrder.itemName || 'Kiện hàng tiêu chuẩn'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 bg-white border border-slate-200/80 rounded-lg text-center">
+                  <Weight size={15} className="text-slate-600 mx-auto mb-0.5" />
+                  <p className="text-sm font-bold text-slate-900 tabular-nums">{activeOrder.weightKg}</p>
+                  <p className="text-[11px] text-slate-500">kg</p>
+                </div>
+                <div className="p-2.5 bg-white border border-slate-200/80 rounded-lg text-center">
+                  <Box size={15} className="text-indigo-600 mx-auto mb-0.5" />
+                  <p className="text-sm font-bold text-slate-900 tabular-nums">{activeOrder.volumeM3}</p>
+                  <p className="text-[11px] text-slate-500">m³</p>
+                </div>
+                <div className="p-2.5 bg-white border border-slate-200/80 rounded-lg text-center">
+                  <ShieldCheck size={15} className="text-teal-600 mx-auto mb-0.5" />
+                  <p className="text-sm font-bold text-slate-900 tabular-nums">
+                    {Number(activeOrder.declaredValue ?? 0) > 0
+                      ? formatCurrency(Number(activeOrder.declaredValue))
+                      : '–'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">Khai giá</p>
+                </div>
+              </div>
+
+              <div className="p-3 bg-white border border-slate-200/80 rounded-lg space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tiền thu hộ (COD)</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {codAmount > 0 ? formatCurrency(codAmount) : '0 ₫'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Cước vận chuyển</span>
+                  <span className="font-medium text-slate-700 tabular-nums">
+                    {formatCurrency(deliveryFee)}
+                  </span>
+                </div>
+                {insuranceFee > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Phí bảo hiểm hàng hóa</span>
+                    <span className="font-medium text-slate-700 tabular-nums">
+                      {formatCurrency(insuranceFee)}
+                    </span>
+                  </div>
+                )}
+                <div className="pt-1.5 mt-1 border-t border-slate-100 flex justify-between items-center">
+                  <span className="font-semibold text-slate-700 flex items-center gap-1">
+                    <DollarSign size={13} className="text-emerald-600" />
+                    Tổng tài xế thu người nhận
+                  </span>
+                  <span className="text-sm font-bold text-[#D92D20] tabular-nums">
+                    {formatCurrency(driverCollectAmount)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Pickup Photo (if available) */}
+            {latestPickupPhotoUrl && (
+              <div className="space-y-1.5">
+                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Ảnh chụp lúc lấy hàng
+                </h3>
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-36">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={latestPickupPhotoUrl}
+                    alt="Ảnh chụp lúc lấy hàng"
+                    className="w-full h-full object-contain"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Proof of Delivery */}
+            <div className="space-y-1.5">
+              <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                Bằng chứng giao hàng (POD)
+              </h3>
+              {podLoading ? (
+                <div className="h-28 bg-slate-100 rounded-xl animate-pulse" />
+              ) : isDelivered && fullPhotoUrl && !imgError ? (
+                <div className="rounded-xl overflow-hidden border border-slate-200">
+                  <div className="relative h-44 bg-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={fullPhotoUrl}
+                      alt="Proof of delivery"
+                      className="w-full h-full object-contain"
+                      loading="lazy"
+                      onError={() => setImgError(true)}
+                    />
+                  </div>
+                  <div className="p-3 bg-emerald-50/70 border-t border-emerald-200/80">
+                    <div className="flex items-center gap-2 text-emerald-700">
+                      <CheckCircle size={14} />
+                      <span className="text-xs font-medium tabular-nums">
+                        Xác nhận lúc {podData?.confirmedAt ? formatDateTime(podData.confirmedAt) : '—'}
+                      </span>
+                    </div>
+                    {podData?.codCollected !== undefined && podData.codCollected > 0 && (
+                      <p className="text-xs text-emerald-700 mt-1 tabular-nums">
+                        COD đã thu: {formatCurrency(podData.codCollected)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : isDelivered && podData ? (
+                <div className="p-3.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl space-y-1">
+                  <div className="flex items-center gap-2 text-emerald-700">
+                    <CheckCircle size={14} />
+                    <span className="text-xs font-semibold tabular-nums">
+                      Đã giao thành công lúc {podData.confirmedAt ? formatDateTime(podData.confirmedAt) : '—'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-700 tabular-nums">
+                    COD thực thu tại POD: <strong>{formatCurrency(podData.codCollected ?? 0)}</strong>
+                  </p>
+                </div>
+              ) : isDelivered && imgError ? (
+                <div className="flex flex-col items-center justify-center h-24 bg-red-50/70 rounded-xl border border-red-200 gap-1.5">
+                  <AlertCircle size={18} className="text-red-400" />
+                  <p className="text-xs text-red-600">Ảnh POD không tải được</p>
+                </div>
+              ) : activeOrder.status === 'RETURNING' || activeOrder.status === 'RETURNED' ? (
+                <div
+                  className={cn(
+                    'p-3.5 rounded-xl border',
+                    activeOrder.status === 'RETURNED'
+                      ? 'bg-stone-50 border-stone-200'
+                      : 'bg-orange-50/80 border-orange-200',
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'flex items-center gap-2 mb-1',
+                      activeOrder.status === 'RETURNED' ? 'text-stone-700' : 'text-orange-700',
+                    )}
+                  >
+                    {activeOrder.status === 'RETURNED' ? <PackageCheck size={15} /> : <RotateCcw size={15} />}
+                    <span className="text-xs font-semibold">
+                      {activeOrder.status === 'RETURNED'
+                        ? 'Đã hoàn hàng về Shop'
+                        : 'Đang vận chuyển hoàn hàng về Shop'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    <span className="font-medium">Lý do hoàn:</span>{' '}
+                    {activeOrder.returnReason || 'Chưa ghi nhận lý do'}
+                  </p>
+                </div>
+              ) : activeOrder.status === 'FAILED' ? (
+                <div className="p-3.5 bg-red-50/70 rounded-xl border border-red-200">
+                  <div className="flex items-center gap-2 text-[#D92D20] mb-1">
+                    <AlertCircle size={15} />
+                    <span className="text-xs font-semibold">Giao hàng thất bại</span>
+                  </div>
+                  <p className="text-xs text-red-600">
+                    {podData?.failureReason ?? activeOrder.notes ?? 'Không liên lạc được khách hàng'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center h-24 bg-slate-50/70 rounded-xl border border-dashed border-slate-200 gap-1">
+                  <ImageIcon size={18} className="text-slate-300" />
+                  <p className="text-xs text-slate-400">Chưa có ảnh POD</p>
+                </div>
+              )}
+            </div>
+
+            {/* Milestones / Metadata */}
+            <div className="p-3.5 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Mã vận đơn</span>
+                <span className="font-semibold text-slate-900 font-mono tabular-nums">{activeOrder.code}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Hub lấy hàng</span>
+                <span className="font-medium text-slate-700">{detail?.pickupDepot?.name || '–'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Hub giao hàng</span>
+                <span className="font-medium text-slate-700">{activeOrder.depot?.name || '–'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Khu vực (Zone)</span>
+                <span className="font-medium text-slate-700">{detail?.zoneName || activeOrder.zoneId || '–'}</span>
+              </div>
+              {activeOrder.pickedUpAt && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Lấy hàng lúc</span>
+                  <span className="font-medium text-slate-700 tabular-nums">{formatDateTime(activeOrder.pickedUpAt)}</span>
+                </div>
+              )}
+              {activeOrder.hubArrivedAt && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Nhập kho Hub lúc</span>
+                  <span className="font-medium text-slate-700 tabular-nums">{formatDateTime(activeOrder.hubArrivedAt)}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cập nhật lần cuối</span>
+                <span className="font-medium text-slate-700 tabular-nums">{formatDateTime(activeOrder.updatedAt || activeOrder.createdAt)}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -681,7 +1091,10 @@ export default function OrdersPage() {
     try {
       setIsExporting(true);
       const blob = await exportOrdersExcel({
-        status: activeFilter !== 'ALL' && activeFilter !== 'EXCEPTION' ? activeFilter : undefined,
+        status:
+          activeFilter !== 'ALL' && activeFilter !== 'EXCEPTION' && activeFilter !== 'RETURN_FLOW'
+            ? activeFilter
+            : undefined,
       });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1015,7 +1428,7 @@ export default function OrdersPage() {
             >
               <Printer size={14} />
             </button>
-            {row.status === 'FAILED' && (
+            {(row.status === 'FAILED' || row.status === 'RESCHEDULED') && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1075,7 +1488,7 @@ export default function OrdersPage() {
           onRelocate={() => { setRelocateOrder(selectedOrder); setSelectedOrder(null); }}
           onPrint={() => { setPrintingOrder(selectedOrder); setSelectedOrder(null); }}
           onStartReturn={
-            selectedOrder.status === 'FAILED'
+            selectedOrder.status === 'FAILED' || selectedOrder.status === 'RESCHEDULED'
               ? () => {
                   setStartReturnTarget(selectedOrder);
                   setReturnReasonInput(selectedOrder.returnReason || '');

@@ -3,7 +3,6 @@
 import React, { useRef } from 'react';
 import { Printer, X, Package, MapPin, Phone, User, ShieldCheck } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '@/lib/utils';
-import type { Order } from '@/types/domain';
 
 // ─── Code 128B Barcode Patterns Table ─────────────────────────────
 // Standard 107 patterns (characters 0 to 106)
@@ -67,8 +66,31 @@ function generateCode128Svg(text: string): React.ReactNode {
   );
 }
 
+interface WaybillOrderLike {
+  code: string;
+  createdAt: string;
+  receiverName: string;
+  receiverPhone: string;
+  deliveryAddress: string;
+  senderName?: string | null;
+  senderPhone?: string | null;
+  pickupAddress?: string | null;
+  itemName?: string | null;
+  weightKg: number;
+  volumeM3: number;
+  codAmount: number;
+  deliveryFee?: number | null;
+  insuranceFee?: number | null;
+  feePayer?: 'SENDER' | 'RECEIVER' | string | null;
+  driverCollectAmount?: number | null;
+  notes?: string | null;
+  driverName?: string | null;
+  customer?: { fullName?: string | null; phone?: string | null } | null;
+  depot?: { name?: string | null; address?: string | null; contactPhone?: string | null } | null;
+}
+
 interface WaybillModalProps {
-  order: Order;
+  order: WaybillOrderLike;
   onClose: () => void;
 }
 
@@ -82,6 +104,27 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
   const hubName = order.depot?.name || 'Hub 01 - Trung Tâm Gò Vấp';
   const hubAddress = order.depot?.address || '12 Nguyễn Văn Bảo, Phường 4, Quận Gò Vấp, TP.HCM';
   const hubPhone = order.depot?.contactPhone || '028 3800 0999';
+
+  const hasShopSender = Boolean(
+    order.senderName?.trim() || order.customer?.fullName?.trim() || order.pickupAddress?.trim(),
+  );
+  const displaySenderName =
+    order.senderName?.trim() || order.customer?.fullName?.trim() || hubName;
+  const displaySenderPhone =
+    order.senderPhone?.trim() || order.customer?.phone?.trim() || hubPhone;
+  const displaySenderAddress = order.pickupAddress?.trim() || hubAddress;
+
+  const codAmount = Number(order.codAmount) || 0;
+  const deliveryFee = Number(order.deliveryFee ?? 0) || 0;
+  const insuranceFee = Number(order.insuranceFee ?? 0) || 0;
+  const totalFee = deliveryFee + insuranceFee;
+  const isReceiverPayer = order.feePayer === 'RECEIVER';
+  const driverCollectAmount =
+    order.driverCollectAmount !== undefined && order.driverCollectAmount !== null
+      ? Number(order.driverCollectAmount)
+      : isReceiverPayer
+        ? codAmount + totalFee
+        : codAmount;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
@@ -159,17 +202,21 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
             {/* Sender */}
             <div className="border-r border-dashed border-gray-300 pr-3 space-y-1">
               <p className="font-800 text-[11px] uppercase tracking-wider text-gray-500 flex items-center gap-1">
-                <Package size={11} /> 1. Bưu cục gửi (Sender Hub)
+                <Package size={11} />{' '}
+                {hasShopSender ? '1. Người gửi (Shop / Sender)' : '1. Bưu cục gửi (Sender Hub)'}
               </p>
-              <p className="font-700 text-xs text-gray-900">{hubName}</p>
+              <p className="font-700 text-xs text-gray-900">{displaySenderName}</p>
               <p className="text-[11px] text-gray-600 flex items-start gap-1">
                 <MapPin size={11} className="shrink-0 mt-0.5 text-gray-400" />
-                <span>{hubAddress}</span>
+                <span>{displaySenderAddress}</span>
               </p>
               <p className="text-[11px] text-gray-600 flex items-center gap-1">
                 <Phone size={11} className="shrink-0 text-gray-400" />
-                <span>ĐT: {hubPhone}</span>
+                <span>ĐT: {displaySenderPhone}</span>
               </p>
+              {hasShopSender && order.depot?.name && (
+                <p className="text-[10px] text-gray-400 pt-0.5">Hub tiếp nhận: {order.depot.name}</p>
+              )}
             </div>
 
             {/* Receiver */}
@@ -193,11 +240,20 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
           <div className="grid grid-cols-12 gap-2 border-b border-black pb-3 items-center">
             <div className="col-span-7 space-y-1">
               <p className="font-700 text-[11px] uppercase text-gray-500">Thông tin kiện hàng</p>
+              {order.itemName && (
+                <p className="text-[11px] font-700 text-gray-900">Hàng hóa: {order.itemName}</p>
+              )}
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <p>Khối lượng: <span className="font-700">{order.weightKg} kg</span></p>
                 <p>Thể tích: <span className="font-700">{order.volumeM3} m³</span></p>
                 <p className="col-span-2">
-                  Cước vận chuyển: <span className="font-600">{formatCurrency(order.deliveryFee ?? 25000)}</span>
+                  Cước vận chuyển:{' '}
+                  <span className="font-600">
+                    {formatCurrency(totalFee > 0 ? totalFee : 25000)}
+                  </span>{' '}
+                  <span className="text-[10px] text-gray-500">
+                    ({isReceiverPayer ? 'Người nhận trả cước' : 'Shop trả cước'})
+                  </span>
                 </p>
               </div>
               {order.notes && (
@@ -207,13 +263,25 @@ export function WaybillModal({ order, onClose }: WaybillModalProps) {
               )}
             </div>
 
-            {/* COD Highlight Block */}
+            {/* Driver Collect / COD Highlight Block */}
             <div className="col-span-5 p-2.5 rounded-xl border-2 border-red-500 bg-red-50/60 flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-800 uppercase tracking-wide text-red-700">Tiền thu hộ (COD)</span>
-              <span className="text-base font-900 text-red-600 mt-0.5">
-                {Number(order.codAmount) > 0 ? formatCurrency(Number(order.codAmount)) : 'KHÔNG THU COD (0đ)'}
+              <span className="text-[10px] font-800 uppercase tracking-wide text-red-700">
+                Tổng thu người nhận
               </span>
-              <span className="text-[9px] text-gray-500 mt-0.5">Người nhận kiểm tra hàng trước khi ký</span>
+              <span className="text-base font-900 text-red-600 mt-0.5">
+                {driverCollectAmount > 0
+                  ? formatCurrency(driverCollectAmount)
+                  : 'KHÔNG THU TIỀN (0đ)'}
+              </span>
+              {isReceiverPayer && totalFee > 0 ? (
+                <span className="text-[9px] font-600 text-red-700 mt-0.5">
+                  Đã gồm phí ship ({formatCurrency(codAmount)} COD + {formatCurrency(totalFee)} cước)
+                </span>
+              ) : (
+                <span className="text-[9px] text-gray-500 mt-0.5">
+                  Người nhận kiểm tra hàng trước khi ký
+                </span>
+              )}
             </div>
           </div>
 

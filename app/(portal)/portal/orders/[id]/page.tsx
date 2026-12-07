@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Image as ImageIcon,
   Info,
+  Printer,
 } from 'lucide-react';
 import {
   getCustomerOrderDetail,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/customerApi';
 import { useToast } from '@/context/ToastContext';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { WaybillModal } from '@/components/orders/WaybillModal';
 import { formatDateTimeVi, formatVnd } from '@/lib/validators';
 import type { CustomerOrderDetail } from '@/types/domain';
 
@@ -46,6 +48,7 @@ export default function CustomerOrderDetailPage() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [showWaybill, setShowWaybill] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
   const loadDetail = useCallback(async () => {
@@ -183,6 +186,15 @@ export default function CustomerOrderDetailPage() {
 
         {/* Actions */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowWaybill(true)}
+            className="btn-secondary h-10 px-4 text-xs sm:text-sm"
+            id="btn-print-waybill"
+          >
+            <Printer size={14} /> In phiếu gửi
+          </button>
+
           <Link
             href={`/track?code=${encodeURIComponent(order.code)}`}
             className="btn-secondary h-10 px-4 text-xs sm:text-sm"
@@ -463,6 +475,9 @@ export default function CustomerOrderDetailPage() {
             </div>
           </form>
         </div>
+      )}
+      {showWaybill && (
+        <WaybillModal order={order} onClose={() => setShowWaybill(false)} />
       )}
     </div>
   );

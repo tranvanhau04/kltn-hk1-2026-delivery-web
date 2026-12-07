@@ -76,8 +76,12 @@ function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit:
           />
         </div>
         <div>
-          <label className="block text-sm font-500 text-gray-700 mb-1.5">Số điện thoại</label>
+          <label className="block text-sm font-500 text-gray-700 mb-1.5">Số điện thoại *</label>
           <input
+            required
+            type="tel"
+            pattern="^(0|\+84)[35789][0-9]{8}$"
+            title="Số điện thoại Việt Nam hợp lệ (10 số bắt đầu bằng 03, 05, 07, 08, 09 hoặc +84)"
             value={form.phone}
             onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
             placeholder="0901234567"

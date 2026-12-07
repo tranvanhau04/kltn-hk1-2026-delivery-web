@@ -23,6 +23,7 @@ export interface PendingPickupOrderItem {
   deliveryAddress: string;
   itemName: string | null;
   weightKg: number;
+  volumeM3?: number;
   codAmount: number;
   deliveryFee: number;
   insuranceFee: number;
@@ -200,6 +201,7 @@ export interface HubDropOffOrderItem {
   deliveryAddress: string;
   itemName: string | null;
   weightKg: number;
+  volumeM3?: number;
   codAmount: number;
   driverCollectAmount: number;
   pickupDepotId: string | null;
@@ -223,6 +225,7 @@ export interface HubSortingOrderItem {
   longitude: number;
   itemName: string | null;
   weightKg: number;
+  volumeM3?: number;
   codAmount: number;
   deliveryFee: number;
   insuranceFee: number;
@@ -365,6 +368,178 @@ export async function cancelPickupTask(
   return apiFetch(`/pickups/${encodeURIComponent(taskId)}/cancel`, {
     method: 'PATCH',
     body: JSON.stringify({ reason: reason?.trim() || undefined }),
+  });
+}
+
+// ─── First-Mile Capacity & VRP Auto-Dispatch ─────────────────────────────────
+
+export interface AvailablePickupDriverItem {
+  userId: string;
+  fullName: string;
+  phone: string;
+  licensePlate: string;
+  vehicleType: string;
+  depotId: string | null;
+  depotName: string | null;
+  currentShiftStatus: string;
+  zoneIds: string[];
+  zoneNames: string[];
+  isPreferredZone: boolean;
+  activePickupCount: number;
+  currentPickupWeightKg: number;
+  maxWeightKg: number;
+  remainingWeightKg: number;
+  currentPickupVolumeM3: number;
+  maxVolumeM3: number;
+  remainingVolumeM3: number;
+  canAccept: boolean;
+  unavailableReason: string | null;
+}
+
+export interface AvailablePickupDriversResponse {
+  depotId: string | null;
+  depotName: string | null;
+  detectedZone: { id: string; name: string } | null;
+  total: number;
+  availableCount: number;
+  data: AvailablePickupDriverItem[];
+}
+
+export interface AutoAssignOrderBrief {
+  id: string;
+  code: string;
+  itemName: string | null;
+  weightKg: number;
+  volumeM3: number;
+  codAmount: number;
+  senderName: string | null;
+  senderPhone: string | null;
+}
+
+export interface AutoAssignStopPlan {
+  sequenceNo: number;
+  shopName: string;
+  shopPhone: string | null;
+  pickupAddress: string;
+  latitude: number;
+  longitude: number;
+  zoneId: string | null;
+  zoneName: string | null;
+  totalWeightKg: number;
+  totalVolumeM3: number;
+  orders: AutoAssignOrderBrief[];
+}
+
+export interface AutoAssignDriverPlan {
+  driverId: string;
+  driverName: string;
+  driverPhone: string;
+  licensePlate: string;
+  vehicleType: string;
+  currentShiftStatus: string;
+  depotId: string;
+  depotName: string;
+  zoneIds: string[];
+  zoneNames: string[];
+  matchedZoneNames: string[];
+  activePickupCount: number;
+  currentPickupWeightKg: number;
+  addedWeightKg: number;
+  projectedWeightKg: number;
+  maxWeightKg: number;
+  remainingWeightKgAfter: number;
+  utilizationPercent: number;
+  estimatedDistanceKm: number;
+  estimatedTimeMin: number;
+  totalOrdersCount: number;
+  orderIds: string[];
+  stops: AutoAssignStopPlan[];
+}
+
+export interface AutoAssignUnassignedOrder {
+  orderId: string;
+  code: string;
+  senderName: string | null;
+  pickupAddress: string | null;
+  weightKg: number;
+  reason: string;
+}
+
+export interface AutoAssignPreviewResponse {
+  summary: {
+    totalOrders: number;
+    assignedOrdersCount: number;
+    unassignedOrdersCount: number;
+    driversUsedCount: number;
+    totalEstimatedDistanceKm: number;
+  };
+  plans: AutoAssignDriverPlan[];
+  unassignedOrders: AutoAssignUnassignedOrder[];
+}
+
+export interface AutoAssignCommitResponse {
+  success: boolean;
+  totalAssignedOrders: number;
+  driversUsedCount: number;
+  createdTasksCount: number;
+  assignments: Array<{
+    driverId: string;
+    driverName: string;
+    assignedCount: number;
+    addedWeightKg: number;
+    orderCodes: string[];
+  }>;
+}
+
+export async function fetchAvailablePickupDrivers(query?: {
+  depotId?: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  weightKg?: number;
+  volumeM3?: number;
+}): Promise<AvailablePickupDriversResponse> {
+  const params = new URLSearchParams();
+  if (query?.depotId) params.set('depotId', query.depotId);
+  if (query?.pickupLat !== null && query?.pickupLat !== undefined) {
+    params.set('pickupLat', String(query.pickupLat));
+  }
+  if (query?.pickupLng !== null && query?.pickupLng !== undefined) {
+    params.set('pickupLng', String(query.pickupLng));
+  }
+  if (query?.weightKg !== undefined && query.weightKg > 0) {
+    params.set('weightKg', String(query.weightKg));
+  }
+  if (query?.volumeM3 !== undefined && query.volumeM3 > 0) {
+    params.set('volumeM3', String(query.volumeM3));
+  }
+  const qs = params.toString();
+  return apiFetch<AvailablePickupDriversResponse>(
+    `/pickups/available-drivers${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export async function previewAutoAssignPickups(payload: {
+  depotId?: string;
+  orderIds?: string[];
+}): Promise<AutoAssignPreviewResponse> {
+  return apiFetch<AutoAssignPreviewResponse>('/pickups/auto-assign/preview', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function commitAutoAssignPickups(payload: {
+  depotId?: string;
+  assignments: Array<{
+    driverId: string;
+    orderIds: string[];
+    targetHubId?: string;
+    note?: string;
+  }>;
+}): Promise<AutoAssignCommitResponse> {
+  return apiFetch<AutoAssignCommitResponse>('/pickups/auto-assign/commit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 
