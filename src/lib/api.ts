@@ -1118,7 +1118,7 @@ export async function downloadAnalyticsExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  const periodLabel = days <= 7 ? 'tuan-nay' : days <= 31 ? 'thang-nay' : 'quy-nay';
+  const periodLabel = days <= 7 ? 'tuan-nay' : days <= 31 ? 'thang-nay' : 'theo-quy';
   a.download = `Bao-cao-${suffix}-${periodLabel}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
   document.body.appendChild(a);
   a.click();

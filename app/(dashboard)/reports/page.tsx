@@ -73,13 +73,12 @@ function getCalendarBounds(range: string): { startDate: string; endDate: string;
       periodSlug: `thang-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`,
     };
   }
-  const quarterIdx = Math.floor(now.getMonth() / 3);
-  const start = new Date(now.getFullYear(), quarterIdx * 3, 1);
-  const end = new Date(now.getFullYear(), quarterIdx * 3 + 3, 0);
+  const start = new Date(now.getFullYear(), 0, 1);
+  const end = new Date(now.getFullYear(), 11, 31);
   return {
     startDate: formatLocalIsoDate(start),
     endDate: formatLocalIsoDate(end),
-    periodSlug: `quy-${quarterIdx + 1}-${now.getFullYear()}`,
+    periodSlug: `theo-quy-${now.getFullYear()}`,
   };
 }
 
@@ -299,7 +298,7 @@ function ReportsPage() {
                 {dateRange === '30d'
                   ? 'Biểu đồ doanh thu tháng hiện tại (theo ngày)'
                   : dateRange === '90d'
-                    ? 'Biểu đồ doanh thu theo Quý hiện tại (theo tháng)'
+                    ? 'Biểu đồ doanh thu theo Quý (Quý 1 – Quý 4)'
                     : 'Biểu đồ doanh thu tuần này (T2 – CN)'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">Phân bổ doanh thu: cước vận chuyển, nền tảng, tài xế</p>
@@ -517,7 +516,7 @@ function ReportsPage() {
                 )}
                 id={`range-${r}`}
               >
-                {r === '7d' ? '7 ngày' : r === '30d' ? '30 ngày' : '90 ngày'}
+                {r === '7d' ? '7 ngày' : r === '30d' ? '30 ngày' : 'Theo Quý'}
               </button>
             ))}
           </div>
