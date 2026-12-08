@@ -423,7 +423,8 @@ function OrderDetailModal({
               <Navigation size={15} /> Định vị lại
             </button>
           )}
-          {activeOrder.status === 'FAILED' && onStartReturn && (
+          {(activeOrder.status === 'FAILED' || activeOrder.status === 'RESCHEDULED') &&
+            onStartReturn && (
             <button
               onClick={onStartReturn}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium transition-colors"
