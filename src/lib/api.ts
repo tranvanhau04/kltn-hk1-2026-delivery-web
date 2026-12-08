@@ -959,7 +959,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
 
 /** GET /reports/kpis — KPI metrics, weekly trends, shift reconciliation overview */
 export async function fetchReportKpis(
-  period: 'week' | 'month' | 'custom' = 'week',
+  period: 'week' | 'month' | 'quarter' | 'custom' = 'week',
   startDate?: string,
   endDate?: string,
 ): Promise<ReportKpis> {
@@ -1118,7 +1118,8 @@ export async function downloadAnalyticsExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-${suffix}-${days}ngay-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  const periodLabel = days <= 7 ? 'tuan-nay' : days <= 31 ? 'thang-nay' : 'quy-nay';
+  a.download = `Bao-cao-${suffix}-${periodLabel}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

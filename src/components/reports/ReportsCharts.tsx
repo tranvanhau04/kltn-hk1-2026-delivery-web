@@ -74,16 +74,16 @@ export function WeeklyBarChart({
 
   const chartTitle =
     dateRange === '30d'
-      ? 'Lượng đơn hàng 30 ngày qua'
+      ? 'Lượng đơn hàng tháng hiện tại'
       : dateRange === '90d'
-        ? 'Lượng đơn hàng 90 ngày qua'
-        : 'Lượng đơn hàng 7 ngày qua';
+        ? 'Lượng đơn hàng theo Quý hiện tại'
+        : 'Lượng đơn hàng tuần này (T2 – CN)';
   const chartSubtitle =
     dateRange === '30d'
-      ? 'Phân bố đơn hàng chi tiết theo từng ngày (dd/MM)'
+      ? 'Phân bố đơn hàng chi tiết theo từng ngày trong tháng hiện tại'
       : dateRange === '90d'
-        ? 'Phân bố đơn hàng tổng hợp theo từng tuần (dd/MM–dd/MM)'
-        : 'Phân bố đơn hàng theo thứ trong tuần (T2 – CN)';
+        ? 'Tổng hợp đơn hàng theo từng tháng trong quý hiện tại'
+        : 'Phân bố đơn hàng theo thứ trong tuần hiện tại (T2 – CN)';
 
   if (data.every((d) => d.count === 0)) {
     return (
