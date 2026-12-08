@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import {
+  Calendar,
   Check,
   FileSpreadsheet,
   Loader2,
@@ -30,21 +31,37 @@ const ShiftDetailModal = dynamic(() => import('@/components/reports/ShiftDetailM
   ssr: false,
 });
 
-function mapDateRange(range: string): {
-  period: 'week' | 'month' | 'custom';
+function formatLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getDefaultCustomBounds(): { start: string; end: string } {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  return {
+    start: formatLocalIsoDate(start),
+    end: formatLocalIsoDate(now),
+  };
+}
+
+function mapDateRange(
+  range: string,
+  customStart?: string,
+  customEnd?: string,
+): {
+  period: 'week' | 'month' | 'quarter' | 'custom';
   startDate?: string;
   endDate?: string;
 } {
+  if (range === 'custom' && customStart && customEnd) {
+    return { period: 'custom', startDate: customStart, endDate: customEnd };
+  }
   if (range === '7d') return { period: 'week' };
   if (range === '30d') return { period: 'month' };
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - 90);
-  return {
-    period: 'custom',
-    startDate: start.toISOString().split('T')[0],
-    endDate: end.toISOString().split('T')[0],
-  };
+  return { period: 'quarter' };
 }
 
 function ReconciliationTable({
@@ -347,30 +364,65 @@ function ReconciliationTable({
   );
 }
 
-function getExportDateBounds(range: string): { startDate: string; endDate: string } {
-  const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - days);
-  return {
-    startDate: start.toISOString().split('T')[0],
-    endDate: end.toISOString().split('T')[0],
-  };
+function getExportDateBounds(
+  range: string,
+  customStart?: string,
+  customEnd?: string,
+): { startDate: string; endDate: string } {
+  if (range === 'custom' && customStart && customEnd) {
+    return { startDate: customStart, endDate: customEnd };
+  }
+  const now = new Date();
+  if (range === '7d') {
+    const day = now.getDay();
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return { startDate: formatLocalIsoDate(start), endDate: formatLocalIsoDate(end) };
+  }
+  if (range === '30d') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return { startDate: formatLocalIsoDate(start), endDate: formatLocalIsoDate(end) };
+  }
+  const start = new Date(now.getFullYear(), 0, 1);
+  const end = new Date(now.getFullYear(), 11, 31);
+  return { startDate: formatLocalIsoDate(start), endDate: formatLocalIsoDate(end) };
 }
 
 function ShiftReconciliationPage() {
   const { currentUser } = useApp();
+  const defaultBounds = getDefaultCustomBounds();
   const [dateRange, setDateRange] = useState('30d');
+  const [draftStartDate, setDraftStartDate] = useState(defaultBounds.start);
+  const [draftEndDate, setDraftEndDate] = useState(defaultBounds.end);
+  const [appliedCustomRange, setAppliedCustomRange] = useState<{ start: string; end: string }>(defaultBounds);
   const [shifts, setShifts] = useState<ShiftOverviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const toast = useToast();
 
+  const handleApplyCustomRange = () => {
+    if (!draftStartDate || !draftEndDate) {
+      toast.warning('Thiếu khoảng thời gian', 'Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.');
+      return;
+    }
+    if (draftStartDate > draftEndDate) {
+      toast.warning('Khoảng thời gian không hợp lệ', 'Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+      return;
+    }
+    setAppliedCustomRange({ start: draftStartDate, end: draftEndDate });
+  };
+
   const loadShifts = useCallback(async () => {
     setLoading(true);
     try {
-      const { period, startDate, endDate } = mapDateRange(dateRange);
+      const { period, startDate, endDate } = mapDateRange(
+        dateRange,
+        appliedCustomRange.start,
+        appliedCustomRange.end,
+      );
       const data = await fetchReportKpis(period, startDate, endDate);
       setShifts(data.shiftOverview ?? []);
     } catch (err) {
@@ -379,7 +431,7 @@ function ShiftReconciliationPage() {
     } finally {
       setLoading(false);
     }
-  }, [dateRange, toast]);
+  }, [dateRange, appliedCustomRange, toast]);
 
   useEffect(() => {
     void loadShifts();
@@ -427,7 +479,11 @@ function ShiftReconciliationPage() {
   const handleExportExcel = async () => {
     setExporting(true);
     try {
-      const { startDate, endDate } = getExportDateBounds(dateRange);
+      const { startDate, endDate } = getExportDateBounds(
+        dateRange,
+        appliedCustomRange.start,
+        appliedCustomRange.end,
+      );
       await downloadReportExcel(startDate, endDate);
       toast.success('Xuất báo cáo thành công', 'File Excel đối soát ca COD đã được tải xuống');
     } catch (err) {
@@ -461,19 +517,26 @@ function ShiftReconciliationPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <div className="inline-flex items-center bg-white border border-slate-200 rounded-md p-0.5">
-              {['7d', '30d', '90d'].map((r) => (
+              {['7d', '30d', '90d', 'custom'].map((r) => (
                 <button
                   key={r}
                   onClick={() => setDateRange(r)}
                   className={cn(
-                    'px-3 h-7 rounded text-xs font-medium tabular-nums transition-colors',
+                    'px-3 h-7 rounded text-xs font-medium tabular-nums transition-colors inline-flex items-center gap-1',
                     dateRange === r
                       ? 'bg-slate-900 text-white'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50',
                   )}
                   id={`shift-range-${r}`}
                 >
-                  {r === '7d' ? '7 ngày' : r === '30d' ? '30 ngày' : '90 ngày'}
+                  {r === 'custom' && <Calendar size={12} />}
+                  {r === '7d'
+                    ? '7 ngày'
+                    : r === '30d'
+                      ? '30 ngày'
+                      : r === '90d'
+                        ? 'Theo Quý'
+                        : 'Tùy chọn'}
                 </button>
               ))}
             </div>
@@ -502,6 +565,48 @@ function ShiftReconciliationPage() {
           </div>
         }
       />
+
+      {dateRange === 'custom' && (
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3 shadow-2xs">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <Calendar size={14} className="text-slate-500" />
+            <span className="font-medium text-slate-800">Khoảng thời gian đối soát:</span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span>Từ</span>
+              <input
+                type="date"
+                value={draftStartDate}
+                max={draftEndDate || undefined}
+                onChange={(e) => setDraftStartDate(e.target.value)}
+                className="h-8 px-2.5 rounded-md border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                id="shifts-custom-start"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span>Đến</span>
+              <input
+                type="date"
+                value={draftEndDate}
+                min={draftStartDate || undefined}
+                onChange={(e) => setDraftEndDate(e.target.value)}
+                className="h-8 px-2.5 rounded-md border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                id="shifts-custom-end"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleApplyCustomRange}
+              disabled={loading}
+              className="btn-primary text-xs h-8 px-3.5 disabled:opacity-50"
+              id="btn-apply-shifts-custom-range"
+            >
+              Áp dụng
+            </button>
+          </div>
+        </div>
+      )}
 
       <ReconciliationTable
         shifts={shifts}

@@ -7,7 +7,7 @@ import {
   Package, CheckCircle, DollarSign, AlertTriangle,
   FileSpreadsheet, Loader2, Inbox,
   TrendingUp, Truck, Trophy, Medal, Award, Users,
-  ArrowRight,
+  ArrowRight, Calendar,
 } from 'lucide-react';
 import { StatCard } from '@/components/common/StatCard';
 
@@ -82,11 +82,33 @@ function getCalendarBounds(range: string): { startDate: string; endDate: string;
   };
 }
 
-function mapDateRange(range: string): {
-  period: 'week' | 'month' | 'quarter';
+function formatDisplayDate(ymd: string): string {
+  const parts = ymd.split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function getDefaultCustomBounds(): { start: string; end: string } {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  return {
+    start: formatLocalIsoDate(start),
+    end: formatLocalIsoDate(now),
+  };
+}
+
+function mapDateRange(
+  range: string,
+  customStart?: string,
+  customEnd?: string,
+): {
+  period: 'week' | 'month' | 'quarter' | 'custom';
   startDate?: string;
   endDate?: string;
 } {
+  if (range === 'custom' && customStart && customEnd) {
+    return { period: 'custom', startDate: customStart, endDate: customEnd };
+  }
   if (range === '7d') return { period: 'week' };
   if (range === '30d') return { period: 'month' };
   return { period: 'quarter' };
@@ -143,7 +165,11 @@ const TABS: { key: TabKey; label: string }[] = [
 // ─── Main Reports Page ───────────────────────────────────────────────────────
 
 function ReportsPage() {
+  const defaultBounds = getDefaultCustomBounds();
   const [dateRange, setDateRange] = useState('7d');
+  const [draftStartDate, setDraftStartDate] = useState(defaultBounds.start);
+  const [draftEndDate, setDraftEndDate] = useState(defaultBounds.end);
+  const [appliedCustomRange, setAppliedCustomRange] = useState<{ start: string; end: string }>(defaultBounds);
   const [kpis, setKpis] = useState<ReportKpis | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -152,25 +178,50 @@ function ReportsPage() {
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const toast = useToast();
 
-  // Fetch analytics data
-  const loadAnalytics = useCallback(async (range: string) => {
-    setAnalyticsLoading(true);
-    try {
-      const data = await fetchAnalytics(mapDays(range));
-      setAnalytics(data);
-    } catch (err) {
-      console.error('Failed to fetch analytics:', err);
-    } finally {
-      setAnalyticsLoading(false);
-    }
-  }, []);
+  const customRangeLabel = `${formatDisplayDate(appliedCustomRange.start)} – ${formatDisplayDate(appliedCustomRange.end)}`;
 
-  // Fetch KPIs from API when dateRange changes
+  const handleApplyCustomRange = () => {
+    if (!draftStartDate || !draftEndDate) {
+      toast.warning('Thiếu khoảng thời gian', 'Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.');
+      return;
+    }
+    if (draftStartDate > draftEndDate) {
+      toast.warning('Khoảng thời gian không hợp lệ', 'Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+      return;
+    }
+    setLoading(true);
+    setAppliedCustomRange({ start: draftStartDate, end: draftEndDate });
+  };
+
+  // Fetch analytics data
+  const loadAnalytics = useCallback(
+    async (range: string, customStart?: string, customEnd?: string) => {
+      setAnalyticsLoading(true);
+      try {
+        const data =
+          range === 'custom' && customStart && customEnd
+            ? await fetchAnalytics(30, customStart, customEnd)
+            : await fetchAnalytics(mapDays(range));
+        setAnalytics(data);
+      } catch (err) {
+        console.error('Failed to fetch analytics:', err);
+      } finally {
+        setAnalyticsLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Fetch KPIs from API when dateRange or custom range changes
   useEffect(() => {
     let ignore = false;
     async function loadData() {
       try {
-        const { period, startDate, endDate } = mapDateRange(dateRange);
+        const { period, startDate, endDate } = mapDateRange(
+          dateRange,
+          appliedCustomRange.start,
+          appliedCustomRange.end,
+        );
         const data = await fetchReportKpis(period, startDate, endDate);
         if (!ignore) {
           setKpis(data);
@@ -188,33 +239,50 @@ function ReportsPage() {
     }
 
     loadData();
-    loadAnalytics(dateRange);
+    loadAnalytics(
+      dateRange,
+      dateRange === 'custom' ? appliedCustomRange.start : undefined,
+      dateRange === 'custom' ? appliedCustomRange.end : undefined,
+    );
     return () => {
       ignore = true;
     };
-  }, [dateRange, toast, loadAnalytics]);
+  }, [dateRange, appliedCustomRange, toast, loadAnalytics]);
 
   // Handle Excel export directly matching the currently displayed tab & timeframe
   const handleExportExcel = async () => {
     setExporting(true);
     try {
+      const customStart = dateRange === 'custom' ? appliedCustomRange.start : undefined;
+      const customEnd = dateRange === 'custom' ? appliedCustomRange.end : undefined;
+
       if (activeTab === 'overview') {
-        const { startDate, endDate, periodSlug } = getCalendarBounds(dateRange);
-        const blob = await exportOrdersExcel({ startDate, endDate });
+        const bounds =
+          customStart && customEnd
+            ? {
+                startDate: customStart,
+                endDate: customEnd,
+                periodSlug: `${customStart}_den_${customEnd}`,
+              }
+            : getCalendarBounds(dateRange);
+        const blob = await exportOrdersExcel({
+          startDate: bounds.startDate,
+          endDate: bounds.endDate,
+        });
         const objectUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = objectUrl;
-        a.download = `Bao-cao-don-hang-${periodSlug}-SmartExpress-${formatLocalIsoDate(new Date())}.xlsx`;
+        a.download = `Bao-cao-don-hang-${bounds.periodSlug}-SmartExpress-${formatLocalIsoDate(new Date())}.xlsx`;
         document.body.appendChild(a);
         a.click();
         a.remove();
         window.URL.revokeObjectURL(objectUrl);
       } else if (activeTab === 'revenue') {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'revenue');
+        await downloadAnalyticsExcel(mapDays(dateRange), 'revenue', customStart, customEnd);
       } else if (activeTab === 'top_drivers') {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'top_drivers');
+        await downloadAnalyticsExcel(mapDays(dateRange), 'top_drivers', customStart, customEnd);
       } else {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'top_customers');
+        await downloadAnalyticsExcel(mapDays(dateRange), 'top_customers', customStart, customEnd);
       }
       toast.success('Xuất báo cáo thành công', 'File Excel đã được tải xuống theo dữ liệu đang hiển thị');
     } catch (err) {
@@ -295,11 +363,13 @@ function ReportsPage() {
           <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                {dateRange === '30d'
-                  ? 'Biểu đồ doanh thu tháng hiện tại (theo ngày)'
-                  : dateRange === '90d'
-                    ? 'Biểu đồ doanh thu theo Quý (Quý 1 – Quý 4)'
-                    : 'Biểu đồ doanh thu tuần này (T2 – CN)'}
+                {dateRange === 'custom'
+                  ? `Biểu đồ doanh thu (${customRangeLabel})`
+                  : dateRange === '30d'
+                    ? 'Biểu đồ doanh thu tháng hiện tại (theo ngày)'
+                    : dateRange === '90d'
+                      ? 'Biểu đồ doanh thu theo Quý (Quý 1 – Quý 4)'
+                      : 'Biểu đồ doanh thu tuần này (T2 – CN)'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">Phân bổ doanh thu: cước vận chuyển, nền tảng, tài xế</p>
             </div>
@@ -501,22 +571,31 @@ function ReportsPage() {
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Date Range Filters */}
           <div className="inline-flex items-center bg-white border border-slate-200 rounded-md p-0.5">
-            {['7d', '30d', '90d'].map((r) => (
+            {['7d', '30d', '90d', 'custom'].map((r) => (
               <button
                 key={r}
                 onClick={() => {
-                  setLoading(true);
-                  setDateRange(r);
+                  if (r !== dateRange) {
+                    setLoading(true);
+                    setDateRange(r);
+                  }
                 }}
                 className={cn(
-                  'px-3 h-7 rounded text-xs font-medium tabular-nums transition-colors',
+                  'px-3 h-7 rounded text-xs font-medium tabular-nums transition-colors inline-flex items-center gap-1',
                   dateRange === r
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 )}
                 id={`range-${r}`}
               >
-                {r === '7d' ? '7 ngày' : r === '30d' ? '30 ngày' : 'Theo Quý'}
+                {r === 'custom' && <Calendar size={12} />}
+                {r === '7d'
+                  ? '7 ngày'
+                  : r === '30d'
+                    ? '30 ngày'
+                    : r === '90d'
+                      ? 'Theo Quý'
+                      : 'Tùy chọn'}
               </button>
             ))}
           </div>
@@ -547,6 +626,49 @@ function ReportsPage() {
           </Link>
         </div>
       </div>
+
+      {/* Custom Date Range Picker Bar */}
+      {dateRange === 'custom' && (
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex items-center justify-between flex-wrap gap-3 shadow-2xs">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <Calendar size={14} className="text-slate-500" />
+            <span className="font-medium text-slate-800">Khoảng thời gian thống kê:</span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span>Từ</span>
+              <input
+                type="date"
+                value={draftStartDate}
+                max={draftEndDate || undefined}
+                onChange={(e) => setDraftStartDate(e.target.value)}
+                className="h-8 px-2.5 rounded-md border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                id="reports-custom-start"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span>Đến</span>
+              <input
+                type="date"
+                value={draftEndDate}
+                min={draftStartDate || undefined}
+                onChange={(e) => setDraftEndDate(e.target.value)}
+                className="h-8 px-2.5 rounded-md border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                id="reports-custom-end"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleApplyCustomRange}
+              disabled={loading}
+              className="btn-primary text-xs h-8 px-3.5 disabled:opacity-50"
+              id="btn-apply-reports-custom-range"
+            >
+              Áp dụng
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger">
@@ -607,7 +729,11 @@ function ReportsPage() {
       {activeTab === 'overview' && (
         <>
           {/* Order Trend Bar Chart */}
-          <WeeklyBarChart data={kpis?.weeklyOrderTrends ?? []} dateRange={dateRange} />
+          <WeeklyBarChart
+            data={kpis?.weeklyOrderTrends ?? []}
+            dateRange={dateRange}
+            customRangeLabel={customRangeLabel}
+          />
         </>
       )}
 
@@ -616,7 +742,7 @@ function ReportsPage() {
       {activeTab === 'top_customers' && renderTopCustomersTab()}
 
       {/* SmartExpress AI Analyst Widget with Glowing Neon Robot Button */}
-      <AiAnalystWidget period={dateRange} />
+      <AiAnalystWidget period={dateRange === 'custom' ? '30d' : dateRange} />
     </div>
   );
 }

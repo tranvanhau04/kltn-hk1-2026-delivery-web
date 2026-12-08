@@ -66,24 +66,30 @@ function RevenueTooltip({
 export function WeeklyBarChart({
   data,
   dateRange = '7d',
+  customRangeLabel,
 }: {
   data: { label: string; count: number }[];
   dateRange?: string;
+  customRangeLabel?: string;
 }) {
   const maxCount = Math.max(...data.map((d) => d.count), 1);
 
   const chartTitle =
-    dateRange === '30d'
-      ? 'Lượng đơn hàng tháng hiện tại (theo ngày)'
-      : dateRange === '90d'
-        ? 'Lượng đơn hàng theo Quý (Quý 1 – Quý 4)'
-        : 'Lượng đơn hàng tuần này (T2 – CN)';
+    dateRange === 'custom' && customRangeLabel
+      ? `Lượng đơn hàng (${customRangeLabel})`
+      : dateRange === '30d'
+        ? 'Lượng đơn hàng tháng hiện tại (theo ngày)'
+        : dateRange === '90d'
+          ? 'Lượng đơn hàng theo Quý (Quý 1 – Quý 4)'
+          : 'Lượng đơn hàng tuần này (T2 – CN)';
   const chartSubtitle =
-    dateRange === '30d'
-      ? 'Phân bố đơn hàng chi tiết theo từng ngày trong tháng hiện tại'
-      : dateRange === '90d'
-        ? 'Tổng hợp đơn hàng theo 4 quý trong năm hiện tại (Quý 1 – Quý 4)'
-        : 'Phân bố đơn hàng theo thứ trong tuần hiện tại (T2 – CN)';
+    dateRange === 'custom'
+      ? 'Phân bố đơn hàng trong khoảng thời gian đã chọn'
+      : dateRange === '30d'
+        ? 'Phân bố đơn hàng chi tiết theo từng ngày trong tháng hiện tại'
+        : dateRange === '90d'
+          ? 'Tổng hợp đơn hàng theo 4 quý trong năm hiện tại (Quý 1 – Quý 4)'
+          : 'Phân bố đơn hàng theo thứ trong tuần hiện tại (T2 – CN)';
 
   if (data.every((d) => d.count === 0)) {
     return (
