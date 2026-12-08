@@ -43,12 +43,22 @@ export function Sidebar() {
     router.replace('/login');
   };
 
-  const visibleNavItems = navItems.filter((item) => {
-    if (item.href === '/users' || item.href === '/dashboard/finance') {
-      return currentUser?.role === 'ADMIN';
-    }
-    return true;
-  });
+  const visibleNavItems = navItems
+    .filter((item) => {
+      if (item.href === '/users') {
+        return currentUser?.role === 'ADMIN';
+      }
+      if (item.href === '/dashboard/finance') {
+        return currentUser?.role === 'ADMIN' || currentUser?.role === 'DISPATCHER';
+      }
+      return true;
+    })
+    .map((item) => {
+      if (item.href === '/dashboard/finance' && currentUser?.role === 'DISPATCHER') {
+        return { ...item, label: 'Đối soát ca COD', href: '/dashboard/finance/shifts' };
+      }
+      return item;
+    });
 
   return (
     <aside className="sidebar flex flex-col bg-white border-r border-slate-200 h-full overflow-hidden">

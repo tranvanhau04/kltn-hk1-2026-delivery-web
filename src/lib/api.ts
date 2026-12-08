@@ -959,7 +959,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
 
 /** GET /reports/kpis — KPI metrics, weekly trends, shift reconciliation overview */
 export async function fetchReportKpis(
-  period: 'week' | 'month' | 'custom' = 'week',
+  period: 'week' | 'month' | 'quarter' | 'custom' = 'week',
   startDate?: string,
   endDate?: string,
 ): Promise<ReportKpis> {
@@ -1042,7 +1042,9 @@ export async function downloadReportExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-doi-soat-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  const rangeSuffix =
+    startDate && endDate ? `${startDate}_den_${endDate}` : new Date().toISOString().split('T')[0];
+  a.download = `Bao-cao-doi-soat-SmartExpress-${rangeSuffix}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1082,16 +1084,32 @@ export async function exportOrdersExcel(params?: {
 import type { AnalyticsData } from '@/types/domain';
 
 /** GET /reports/analytics — Revenue, top drivers, top customers analytics */
-export async function fetchAnalytics(days: number = 7): Promise<AnalyticsData> {
-  return apiFetch<AnalyticsData>(`/reports/analytics?days=${days}`);
+export async function fetchAnalytics(
+  days: number = 7,
+  startDate?: string,
+  endDate?: string,
+): Promise<AnalyticsData> {
+  const params = new URLSearchParams({ days: String(days) });
+  if (startDate && endDate) {
+    params.append('startDate', startDate);
+    params.append('endDate', endDate);
+  }
+  return apiFetch<AnalyticsData>(`/reports/analytics?${params.toString()}`);
 }
 
 /** GET /reports/export-analytics — Download analytics Excel report */
 export async function downloadAnalyticsExcel(
   days: number,
   type: 'revenue' | 'top_drivers' | 'top_customers',
+  startDate?: string,
+  endDate?: string,
 ): Promise<void> {
-  const fullUrl = `${API_BASE}/reports/export-analytics?days=${days}&type=${type}`;
+  const params = new URLSearchParams({ days: String(days), type });
+  if (startDate && endDate) {
+    params.append('startDate', startDate);
+    params.append('endDate', endDate);
+  }
+  const fullUrl = `${API_BASE}/reports/export-analytics?${params.toString()}`;
   let token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
   if (!token && typeof document !== 'undefined') {
     const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
@@ -1118,7 +1136,15 @@ export async function downloadAnalyticsExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-${suffix}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  const periodLabel =
+    startDate && endDate
+      ? `${startDate}_den_${endDate}`
+      : days <= 7
+        ? 'tuan-nay'
+        : days <= 31
+          ? 'thang-nay'
+          : 'theo-quy';
+  a.download = `Bao-cao-${suffix}-${periodLabel}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

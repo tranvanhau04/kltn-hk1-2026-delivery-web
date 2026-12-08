@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   AlertTriangle,
+  ClipboardCheck,
   LayoutDashboard,
   FileSpreadsheet,
   PlusCircle,
@@ -13,20 +14,22 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
 
 const ADMIN_TABS = [
-  { href: '/dashboard/finance', label: 'Tổng quan', icon: LayoutDashboard, exact: true },
-  { href: '/dashboard/finance/shortfalls', label: 'Xử lý thiếu COD', icon: AlertTriangle, exact: true },
-  { href: '/dashboard/finance/payouts', label: 'Phiếu chi COD', icon: FileSpreadsheet, exact: false },
-  { href: '/dashboard/finance/payouts/create', label: 'Tạo phiếu chi', icon: PlusCircle, exact: true },
-  { href: '/dashboard/finance/debts', label: 'Công nợ Shop', icon: BookOpen, exact: true },
-  { href: '/dashboard/finance/settlements', label: 'Lịch sử đối soát', icon: History, exact: true },
+  { href: '/dashboard/finance', label: 'Tổng quan', icon: LayoutDashboard, exact: true, allowDispatcher: false },
+  { href: '/dashboard/finance/shifts', label: 'Đối soát ca tài xế', icon: ClipboardCheck, exact: true, allowDispatcher: true },
+  { href: '/dashboard/finance/shortfalls', label: 'Xử lý thiếu COD', icon: AlertTriangle, exact: true, allowDispatcher: false },
+  { href: '/dashboard/finance/payouts', label: 'Phiếu chi COD', icon: FileSpreadsheet, exact: false, allowDispatcher: false },
+  { href: '/dashboard/finance/payouts/create', label: 'Tạo phiếu chi', icon: PlusCircle, exact: true, allowDispatcher: false },
+  { href: '/dashboard/finance/debts', label: 'Công nợ Shop', icon: BookOpen, exact: true, allowDispatcher: false },
+  { href: '/dashboard/finance/settlements', label: 'Lịch sử đối soát', icon: History, exact: true, allowDispatcher: false },
 ];
 
 const CUSTOMER_TABS = [
-  { href: '/portal/finance', label: 'Tổng quan COD', icon: LayoutDashboard, exact: true },
-  { href: '/portal/finance/payouts', label: 'Lịch sử thanh toán', icon: FileSpreadsheet, exact: false },
-  { href: '/portal/finance/debts', label: 'Sổ công nợ', icon: BookOpen, exact: true },
+  { href: '/portal/finance', label: 'Tổng quan COD', icon: LayoutDashboard, exact: true, allowDispatcher: false },
+  { href: '/portal/finance/payouts', label: 'Lịch sử thanh toán', icon: FileSpreadsheet, exact: false, allowDispatcher: false },
+  { href: '/portal/finance/debts', label: 'Sổ công nợ', icon: BookOpen, exact: true, allowDispatcher: false },
 ];
 
 export function FinanceSubNav({
@@ -43,7 +46,13 @@ export function FinanceSubNav({
   actions?: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const tabs = mode === 'ADMIN' ? ADMIN_TABS : CUSTOMER_TABS;
+  const { currentUser } = useApp();
+  const tabs =
+    mode === 'ADMIN'
+      ? currentUser?.role === 'DISPATCHER'
+        ? ADMIN_TABS.filter((tab) => tab.allowDispatcher)
+        : ADMIN_TABS
+      : CUSTOMER_TABS;
 
   return (
     <div className="space-y-4 mb-6">

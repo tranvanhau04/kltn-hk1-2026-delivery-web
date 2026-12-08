@@ -13,6 +13,7 @@ import { formatTime } from '@/lib/utils';
 const PAGE_TITLES: Record<string, { title: string; breadcrumb: string[] }> = {
   '/dashboard': { title: 'Tổng quan', breadcrumb: ['Trang chủ'] },
   '/dashboard/finance': { title: 'Tài chính COD', breadcrumb: ['Trang chủ', 'Tài chính COD'] },
+  '/dashboard/finance/shifts': { title: 'Đối soát ca tài xế', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Đối soát ca tài xế'] },
   '/dashboard/finance/shortfalls': { title: 'Xử lý thiếu COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Xử lý thiếu COD'] },
   '/dashboard/finance/payouts': { title: 'Phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Phiếu chi'] },
   '/dashboard/finance/payouts/create': { title: 'Tạo phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Tạo phiếu chi'] },
@@ -21,6 +22,7 @@ const PAGE_TITLES: Record<string, { title: string; breadcrumb: string[] }> = {
   '/orders':     { title: 'Quản lý đơn hàng',       breadcrumb: ['Trang chủ', 'Đơn hàng'] },
   '/pickups':    { title: 'Quản lý lấy hàng',       breadcrumb: ['Trang chủ', 'Lấy hàng'] },
   '/hub-intake': { title: 'Nhập kho Hub',           breadcrumb: ['Trang chủ', 'Nhập kho Hub'] },
+  '/transfers':  { title: 'Trung chuyển liên kho',  breadcrumb: ['Trang chủ', 'Trung chuyển liên kho'] },
   '/drivers':    { title: 'Quản lý tài xế',         breadcrumb: ['Trang chủ', 'Tài xế'] },
   '/users':      { title: 'Quản lý người dùng',     breadcrumb: ['Trang chủ', 'Người dùng'] },
   '/vrp':        { title: 'Tối ưu hóa tuyến đường', breadcrumb: ['Trang chủ', 'VRP'] },
