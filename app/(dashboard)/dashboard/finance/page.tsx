@@ -8,6 +8,7 @@ import {
   Banknote,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   FileSpreadsheet,
   History,
@@ -213,7 +214,23 @@ function AdminFinanceDashboardPage() {
       <FinanceSummaryCards items={kpiItems} loading={loading} />
 
       {/* Quick Navigation Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mt-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mt-6">
+        <Link
+          href="/dashboard/finance/shifts"
+          id="btn-dashboard-shifts"
+          className="group bg-white rounded-xl border border-slate-200/80 p-4 hover:border-indigo-400 hover:shadow-sm transition-all flex items-center justify-between"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <ClipboardCheck size={18} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-900">Đối soát ca tài xế</p>
+              <p className="text-[11px] text-slate-500">Duyệt tiền COD theo ca</p>
+            </div>
+          </div>
+          <ArrowRight size={15} className="text-slate-400 group-hover:text-indigo-700" />
+        </Link>
         <Link
           href="/dashboard/finance/shortfalls"
           id="btn-dashboard-shortfalls"

@@ -566,7 +566,7 @@ function ReportsPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 tracking-tight">Báo cáo &amp; Thống kê</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Tổng quan hoạt động giao vận và đối soát tài chính</p>
+          <p className="text-xs text-slate-500 mt-0.5">Tổng quan hoạt động giao vận, doanh thu và hiệu suất</p>
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Date Range Filters */}
