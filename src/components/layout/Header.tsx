@@ -13,6 +13,7 @@ import { formatTime } from '@/lib/utils';
 const PAGE_TITLES: Record<string, { title: string; breadcrumb: string[] }> = {
   '/dashboard': { title: 'Tổng quan', breadcrumb: ['Trang chủ'] },
   '/dashboard/finance': { title: 'Tài chính COD', breadcrumb: ['Trang chủ', 'Tài chính COD'] },
+  '/dashboard/finance/shifts': { title: 'Đối soát ca tài xế', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Đối soát ca tài xế'] },
   '/dashboard/finance/shortfalls': { title: 'Xử lý thiếu COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Xử lý thiếu COD'] },
   '/dashboard/finance/payouts': { title: 'Phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Phiếu chi'] },
   '/dashboard/finance/payouts/create': { title: 'Tạo phiếu chi COD', breadcrumb: ['Trang chủ', 'Tài chính COD', 'Tạo phiếu chi'] },
