@@ -33,7 +33,7 @@ const TopCustomersBarChart = dynamic(
 );
 import {
   fetchReportKpis,
-  downloadReportExcel,
+  exportOrdersExcel,
   fetchAnalytics,
   downloadAnalyticsExcel,
 } from '@/lib/api';
@@ -164,13 +164,27 @@ function ReportsPage() {
     };
   }, [dateRange, toast, loadAnalytics]);
 
-  // Handle Excel export
+  // Handle Excel export (tab-specific: orders list on overview, analytics on other tabs)
   const handleExportExcel = async () => {
     setExporting(true);
     try {
       if (activeTab === 'overview') {
-        const { startDate, endDate } = mapDateRange(dateRange);
-        await downloadReportExcel(startDate, endDate);
+        const days = mapDays(dateRange);
+        const end = new Date();
+        const start = new Date();
+        start.setDate(start.getDate() - days);
+        const blob = await exportOrdersExcel({
+          startDate: start.toISOString().split('T')[0],
+          endDate: end.toISOString().split('T')[0],
+        });
+        const objectUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = `Bao-cao-don-hang-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(objectUrl);
       } else if (activeTab === 'revenue') {
         await downloadAnalyticsExcel(mapDays(dateRange), 'revenue');
       } else if (activeTab === 'top_drivers') {

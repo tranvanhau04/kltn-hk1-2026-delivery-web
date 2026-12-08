@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Check,
+  FileSpreadsheet,
   Loader2,
   Inbox,
   Eye,
@@ -17,6 +18,7 @@ import {
   fetchReportKpis,
   reconcileShift,
   bulkReconcileShifts,
+  downloadReportExcel,
 } from '@/lib/api';
 import { formatCurrency, formatDateTime, cn } from '@/lib/utils';
 import { canQuickApproveShift } from '@/lib/shiftReconciliationUtils';
@@ -345,11 +347,23 @@ function ReconciliationTable({
   );
 }
 
+function getExportDateBounds(range: string): { startDate: string; endDate: string } {
+  const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days);
+  return {
+    startDate: start.toISOString().split('T')[0],
+    endDate: end.toISOString().split('T')[0],
+  };
+}
+
 function ShiftReconciliationPage() {
   const { currentUser } = useApp();
   const [dateRange, setDateRange] = useState('30d');
   const [shifts, setShifts] = useState<ShiftOverviewItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const toast = useToast();
 
@@ -410,6 +424,20 @@ function ShiftReconciliationPage() {
     }
   };
 
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const { startDate, endDate } = getExportDateBounds(dateRange);
+      await downloadReportExcel(startDate, endDate);
+      toast.success('Xuất báo cáo thành công', 'File Excel đối soát ca COD đã được tải xuống');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể xuất file. Vui lòng thử lại.';
+      toast.error('Xuất báo cáo thất bại', msg);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const isAdmin = currentUser?.role === 'ADMIN';
 
   return (
@@ -449,6 +477,20 @@ function ShiftReconciliationPage() {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => void handleExportExcel()}
+              disabled={exporting || loading}
+              className="btn-secondary text-xs h-8 px-3 disabled:opacity-50"
+              id="btn-export-shifts-excel"
+            >
+              {exporting ? (
+                <Loader2 size={14} className="animate-spin-slow" />
+              ) : (
+                <FileSpreadsheet size={14} />
+              )}
+              Xuất Excel đối soát
+            </button>
             <button
               type="button"
               onClick={() => void loadShifts()}
