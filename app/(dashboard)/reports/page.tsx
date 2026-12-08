@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
   Package, CheckCircle, DollarSign, AlertTriangle,
   FileSpreadsheet, Loader2, Inbox,
   TrendingUp, Truck, Trophy, Medal, Award, Users,
-  ArrowRight,
+  ArrowRight, ChevronDown,
 } from 'lucide-react';
 import { StatCard } from '@/components/common/StatCard';
 
@@ -50,11 +50,10 @@ function mapDateRange(range: string): {
   endDate?: string;
 } {
   if (range === '7d') return { period: 'week' };
-  if (range === '30d') return { period: 'month' };
-  // 90d → custom with calculated dates
+  const days = range === '30d' ? 30 : 90;
   const end = new Date();
   const start = new Date();
-  start.setDate(start.getDate() - 90);
+  start.setDate(start.getDate() - (days - 1));
   return {
     period: 'custom',
     startDate: start.toISOString().split('T')[0],
@@ -112,15 +111,35 @@ const TABS: { key: TabKey; label: string }[] = [
 
 // ─── Main Reports Page ───────────────────────────────────────────────────────
 
+type ExportCategory =
+  | 'orders_all'
+  | 'orders_delivered'
+  | 'orders_failed'
+  | 'revenue'
+  | 'top_drivers'
+  | 'top_customers';
+
 function ReportsPage() {
   const [dateRange, setDateRange] = useState('7d');
   const [kpis, setKpis] = useState<ReportKpis | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const toast = useToast();
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   // Fetch analytics data
   const loadAnalytics = useCallback(async (range: string) => {
@@ -164,33 +183,47 @@ function ReportsPage() {
     };
   }, [dateRange, toast, loadAnalytics]);
 
-  // Handle Excel export (tab-specific: orders list on overview, analytics on other tabs)
-  const handleExportExcel = async () => {
+  // Handle categorized Excel export aligned with selected timeframe (7d / 30d / 90d)
+  const handleExportExcel = async (category: ExportCategory) => {
+    setExportMenuOpen(false);
     setExporting(true);
     try {
-      if (activeTab === 'overview') {
-        const days = mapDays(dateRange);
+      const days = mapDays(dateRange);
+      if (
+        category === 'orders_all' ||
+        category === 'orders_delivered' ||
+        category === 'orders_failed'
+      ) {
         const end = new Date();
         const start = new Date();
-        start.setDate(start.getDate() - days);
+        start.setDate(start.getDate() - (days - 1));
+        const statusParam =
+          category === 'orders_delivered'
+            ? 'DELIVERED'
+            : category === 'orders_failed'
+              ? 'FAILED'
+              : undefined;
+        const suffix =
+          category === 'orders_delivered'
+            ? 'don-giao-thanh-cong'
+            : category === 'orders_failed'
+              ? 'don-giao-that-bai'
+              : 'tat-ca-don-hang';
         const blob = await exportOrdersExcel({
           startDate: start.toISOString().split('T')[0],
           endDate: end.toISOString().split('T')[0],
+          status: statusParam,
         });
         const objectUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = objectUrl;
-        a.download = `Bao-cao-don-hang-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+        a.download = `Bao-cao-${suffix}-${days}ngay-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
         document.body.appendChild(a);
         a.click();
         a.remove();
         window.URL.revokeObjectURL(objectUrl);
-      } else if (activeTab === 'revenue') {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'revenue');
-      } else if (activeTab === 'top_drivers') {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'top_drivers');
       } else {
-        await downloadAnalyticsExcel(mapDays(dateRange), 'top_customers');
+        await downloadAnalyticsExcel(days, category);
       }
       toast.success('Xuất báo cáo thành công', 'File Excel đã được tải xuống');
     } catch (err) {
@@ -270,7 +303,13 @@ function ReportsPage() {
         <div className="card p-5">
           <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">Biểu đồ doanh thu theo ngày</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {dateRange === '30d'
+                  ? 'Biểu đồ doanh thu 30 ngày qua (theo ngày)'
+                  : dateRange === '90d'
+                    ? 'Biểu đồ doanh thu 90 ngày qua (theo tuần)'
+                    : 'Biểu đồ doanh thu 7 ngày qua (T2 – CN)'}
+              </h3>
               <p className="text-xs text-slate-500 mt-0.5">Phân bổ doanh thu: cước vận chuyển, nền tảng, tài xế</p>
             </div>
             <div className="flex items-center gap-4 text-xs">
@@ -491,20 +530,100 @@ function ReportsPage() {
             ))}
           </div>
 
-          {/* Export Excel Button */}
-          <button
-            onClick={() => void handleExportExcel()}
-            disabled={exporting || loading}
-            className="btn-secondary text-xs h-8 px-3 ml-1 disabled:opacity-50"
-            id="btn-export-excel"
-          >
-            {exporting ? (
-              <Loader2 size={14} className="animate-spin-slow" />
-            ) : (
-              <FileSpreadsheet size={14} />
+          {/* Categorized Export Excel Dropdown */}
+          <div className="relative ml-1" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              disabled={exporting || loading}
+              className="btn-secondary text-xs h-8 px-3 disabled:opacity-50"
+              id="btn-export-excel"
+            >
+              {exporting ? (
+                <Loader2 size={14} className="animate-spin-slow" />
+              ) : (
+                <FileSpreadsheet size={14} />
+              )}
+              Xuất báo cáo Excel
+              <ChevronDown size={13} className="text-slate-500" />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-lg border border-slate-200 shadow-lg py-1.5 z-40">
+                <div className="px-3 py-1.5 border-b border-slate-100">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Chọn loại báo cáo ({dateRange === '7d' ? '7 ngày' : dateRange === '30d' ? '30 ngày' : '90 ngày'})
+                  </p>
+                </div>
+
+                <div className="py-1">
+                  <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Đơn hàng
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('orders_all')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                  >
+                    <span>Tất cả đơn hàng trong kỳ</span>
+                    {activeTab === 'overview' && (
+                      <span className="text-[10px] text-slate-400">Tab hiện tại</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('orders_delivered')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
+                  >
+                    Đơn hàng giao thành công
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('orders_failed')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
+                  >
+                    Đơn hàng giao thất bại
+                  </button>
+                </div>
+
+                <div className="border-t border-slate-100 py-1">
+                  <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Phân tích &amp; Xếp hạng
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('revenue')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                  >
+                    <span>Báo cáo Doanh thu</span>
+                    {activeTab === 'revenue' && (
+                      <span className="text-[10px] text-slate-400">Tab hiện tại</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('top_drivers')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                  >
+                    <span>Top Tài xế Doanh thu</span>
+                    {activeTab === 'top_drivers' && (
+                      <span className="text-[10px] text-slate-400">Tab hiện tại</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel('top_customers')}
+                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                  >
+                    <span>Top Khách hàng</span>
+                    {activeTab === 'top_customers' && (
+                      <span className="text-[10px] text-slate-400">Tab hiện tại</span>
+                    )}
+                  </button>
+                </div>
+              </div>
             )}
-            Xuất báo cáo Excel
-          </button>
+          </div>
 
           <Link
             href="/dashboard/finance/shifts"
@@ -575,8 +694,8 @@ function ReportsPage() {
       {/* Tab Content */}
       {activeTab === 'overview' && (
         <>
-          {/* Weekly Bar Chart */}
-          <WeeklyBarChart data={kpis?.weeklyOrderTrends ?? []} />
+          {/* Order Trend Bar Chart */}
+          <WeeklyBarChart data={kpis?.weeklyOrderTrends ?? []} dateRange={dateRange} />
         </>
       )}
 

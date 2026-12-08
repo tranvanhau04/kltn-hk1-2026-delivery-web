@@ -1118,7 +1118,7 @@ export async function downloadAnalyticsExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-${suffix}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  a.download = `Bao-cao-${suffix}-${days}ngay-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

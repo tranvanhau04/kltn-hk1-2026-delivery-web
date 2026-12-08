@@ -63,15 +63,34 @@ function RevenueTooltip({
   );
 }
 
-export function WeeklyBarChart({ data }: { data: { label: string; count: number }[] }) {
+export function WeeklyBarChart({
+  data,
+  dateRange = '7d',
+}: {
+  data: { label: string; count: number }[];
+  dateRange?: string;
+}) {
   const maxCount = Math.max(...data.map((d) => d.count), 1);
+
+  const chartTitle =
+    dateRange === '30d'
+      ? 'Lượng đơn hàng 30 ngày qua'
+      : dateRange === '90d'
+        ? 'Lượng đơn hàng 90 ngày qua'
+        : 'Lượng đơn hàng 7 ngày qua';
+  const chartSubtitle =
+    dateRange === '30d'
+      ? 'Phân bố đơn hàng chi tiết theo từng ngày (dd/MM)'
+      : dateRange === '90d'
+        ? 'Phân bố đơn hàng tổng hợp theo từng tuần (dd/MM–dd/MM)'
+        : 'Phân bố đơn hàng theo thứ trong tuần (T2 – CN)';
 
   if (data.every((d) => d.count === 0)) {
     return (
       <div className="card p-5">
         <div className="mb-5">
-          <h3 className="text-sm font-semibold text-slate-900">Lượng đơn hàng theo tuần</h3>
-          <p className="text-xs text-slate-500 mt-0.5">Phân bố đơn hàng theo ngày trong tuần</p>
+          <h3 className="text-sm font-semibold text-slate-900">{chartTitle}</h3>
+          <p className="text-xs text-slate-500 mt-0.5">{chartSubtitle}</p>
         </div>
         <div className="flex flex-col items-center justify-center h-[260px] text-slate-400">
           <Inbox size={32} className="mb-2 text-slate-300" />
@@ -85,8 +104,8 @@ export function WeeklyBarChart({ data }: { data: { label: string; count: number 
     <div className="card p-5">
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">Lượng đơn hàng theo tuần</h3>
-          <p className="text-xs text-slate-500 mt-0.5">Phân bố đơn hàng theo ngày trong tuần</p>
+          <h3 className="text-sm font-semibold text-slate-900">{chartTitle}</h3>
+          <p className="text-xs text-slate-500 mt-0.5">{chartSubtitle}</p>
         </div>
         <div className="flex items-center gap-1.5 text-xs">
           <span className="w-2.5 h-2.5 rounded-xs bg-slate-900 inline-block" />
@@ -96,7 +115,14 @@ export function WeeklyBarChart({ data }: { data: { label: string; count: number 
       <ResponsiveContainer width="100%" height={260}>
         <BarChart data={data} margin={{ top: 5, right: 10, bottom: 0, left: -12 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-          <XAxis dataKey="label" tick={{ fill: '#64748B', fontSize: 11 }} axisLine={false} tickLine={false} />
+          <XAxis
+            dataKey="label"
+            tick={{ fill: '#64748B', fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            interval="preserveStartEnd"
+            minTickGap={16}
+          />
           <YAxis tick={{ fill: '#64748B', fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }} />
           <Bar dataKey="count" name="Số đơn" radius={[4, 4, 0, 0]} maxBarSize={42}>
@@ -119,7 +145,14 @@ export function RevenueBarChart({ chartData }: { chartData: RevenueChartItem[] }
     <ResponsiveContainer width="100%" height={300}>
       <BarChart data={chartData} margin={{ top: 5, right: 10, bottom: 0, left: -6 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-        <XAxis dataKey="label" tick={{ fill: '#64748B', fontSize: 11 }} axisLine={false} tickLine={false} />
+        <XAxis
+          dataKey="label"
+          tick={{ fill: '#64748B', fontSize: 11 }}
+          axisLine={false}
+          tickLine={false}
+          interval="preserveStartEnd"
+          minTickGap={18}
+        />
         <YAxis
           tick={{ fill: '#64748B', fontSize: 11 }}
           axisLine={false}
