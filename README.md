@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SmartExpress — Web Admin & Dispatcher Portal (Next.js 16)
 
-## Getting Started
+Giao diện Quản trị & Điều phối cho hệ thống **Quản lý Giao hàng Chặng cuối Tích hợp Tối ưu hóa Lộ trình (SmartExpress / SmartDelivery)**.
 
-First, run the development server:
+- **Production URL (Vercel):** `https://kltn-hk1-2026-delivery-web.vercel.app`
+- **Backend API (Railway):** `https://kltn-hk1-2026-delivery-backend-production.up.railway.app/api`
+- **Nhóm thực hiện:** Trần Văn Hậu & Tô Hoàng Thành (HK1 2026)
 
+---
+
+## 1. Tính năng chính
+
+- **Xác thực & Phân quyền RBAC:** Đăng nhập JWT, phân quyền màn hình theo vai trò `ADMIN` và `DISPATCHER`, đổi/đặt lại mật khẩu.
+- **Dashboard KPI trực tiếp:** Thống kê tổng quan đơn hàng, tỷ lệ giao thành công, trạng thái đội xe và biểu đồ Recharts.
+- **Quản lý Đơn hàng & Import Excel:** Tạo/sửa đơn, nhập hàng loạt từ Excel, kiểm tra tọa độ vào vùng giao hàng, xem chi tiết ảnh POD từ AWS S3.
+- **Phân vùng GeoJSON:** Vẽ và chỉnh sửa đa giác vùng giao hàng trực tiếp trên bản đồ Leaflet, gán độc quyền tài xế theo vùng.
+- **Tối ưu hóa Lộ trình VRP:** Chọn kho, đơn trạng thái `NEW` và đội tài xế → chạy thuật toán CVRP → trực quan hóa các tuyến màu trên bản đồ → xác nhận phân tuyến nguyên tử.
+- **Giám sát GPS Thời gian thực (Live Tracking):** Kết nối Socket.IO + Redis Pub/Sub, chọn marker hai chiều, tự động `flyTo` theo tài xế được chọn.
+- **Báo cáo 4-Tab, Đối soát COD & Xuất Excel:** Tổng quan, Doanh thu, Top tài xế, Top khách hàng; mở `ShiftDetailModal` & đối soát COD đơn lẻ/hàng loạt (giữ nguyên số tiền khai báo `codSubmitted`, hiển thị `reconciledByName`).
+- **Trợ lý AI Analyst (Hybrid RAG):** Hỏi đáp số liệu vận hành bằng tiếng Việt trực tiếp trên giao diện quản trị.
+
+---
+
+## 2. Công nghệ sử dụng
+
+- **Next.js 16** (App Router) + **React 19** + **TypeScript 5**
+- **Tailwind CSS v4** + **Lucide Icons**
+- **Leaflet / React-Leaflet** (Bản đồ vùng GeoJSON, tuyến VRP, Live GPS)
+- **Recharts** (Biểu đồ báo cáo) & **Socket.IO Client** (Realtime GPS & thông báo)
+
+---
+
+## 3. Hướng dẫn cài đặt & chạy cục bộ
+
+### Bước 1: Clone repository & cài đặt dependencies
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/tranvanhau04/kltn-hk1-2026-delivery-web.git
+cd kltn-hk1-2026-delivery-web
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Bước 2: Cấu hình biến môi trường (`.env.local`)
+Tạo file `.env.local` ở thư mục gốc của repo web:
+```env
+NEXT_PUBLIC_API_URL=http://localhost:3001/api
+NEXT_PUBLIC_SOCKET_URL=http://localhost:3001
+```
+*(Khi kết nối trực tiếp tới Backend Production trên Railway, dùng `https://kltn-hk1-2026-delivery-backend-production.up.railway.app/api` và `https://kltn-hk1-2026-delivery-backend-production.up.railway.app`).*
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Bước 3: Khởi chạy
+```bash
+# Chế độ phát triển (http://localhost:3000)
+npm run dev
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+# Kiểm tra lint & build production
+npm run lint
+npm run build
+npm run start
+```
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## 4. Tài khoản Demo
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Vai trò | Email | Mật khẩu mặc định |
+| :--- | :--- | :--- |
+| **ADMIN** | `admin@smartexpress.vn` | `123456` *(hoặc mật khẩu mới nhất trên Railway)* |
+| **DISPATCHER** | `dispatcher1@smartexpress.vn` | `123456` |
