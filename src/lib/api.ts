@@ -10,7 +10,7 @@ const API_BASE =
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-import type { OrderStatus, Driver, User, Region } from '@/types/domain';
+import type { Order, OrderStatus, CodSettlementStatus, Driver, User, Region } from '@/types/domain';
 
 export interface ApiOrder {
   id: string;
@@ -26,6 +26,8 @@ export interface ApiOrder {
   volumeM3: number;
   codAmount: number;
   status: OrderStatus;
+  codSettlementStatus?: CodSettlementStatus;
+  returnReason?: string | null;
   createdAt: string;
   driverName?: string;
   driverId?: string;
@@ -108,16 +110,44 @@ export interface ApiLiveDriver {
   } | null;
 }
 
-// ─── Helper ───────────────────────────────────────────────────────────────────
+// ─── Structured API Error & Helper ────────────────────────────────────────────
 
-export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface ApiFetchOptions extends RequestInit {
+  /** Skip automatic redirect to /login on 401 (used for public/auth calls) */
+  skipAuthRedirect?: boolean;
+  /** Skip attaching Authorization header (for purely public calls) */
+  publicRequest?: boolean;
+}
+
+export function getApiBaseUrl(): string {
+  return API_BASE;
+}
+
+export async function apiFetch<T>(path: string, options?: ApiFetchOptions): Promise<T> {
   const fullUrl = `${API_BASE}${path}`;
-  
-  // Retrieve token from localStorage if available (or cookie fallback)
-  let token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  if (!token && typeof document !== 'undefined') {
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
-    if (cookieMatch) token = decodeURIComponent(cookieMatch[1]);
+  const { skipAuthRedirect = false, publicRequest = false, ...fetchOptions } = options ?? {};
+
+  let token: string | null = null;
+  if (!publicRequest) {
+    token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+    if (!token && typeof document !== 'undefined') {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
+      if (cookieMatch) token = decodeURIComponent(cookieMatch[1]);
+    }
   }
 
   const headers: Record<string, string> = {
@@ -128,26 +158,67 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(fullUrl, {
-    ...options,
-    headers: { ...headers, ...options?.headers },
-  });
-  
+  let res: Response;
+  try {
+    res = await fetch(fullUrl, {
+      ...fetchOptions,
+      headers: { ...headers, ...fetchOptions?.headers },
+    });
+  } catch {
+    throw new ApiError(
+      'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      0,
+      'NETWORK_ERROR',
+    );
+  }
+
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== 'undefined') {
-      // Auto-redirect to login on token expiry — Bug #8 fix
+    let parsedBody: {
+      message?: string | string[];
+      code?: string;
+      error?: string;
+      details?: unknown;
+    } | null = null;
+    try {
+      parsedBody = (await res.json()) as {
+        message?: string | string[];
+        code?: string;
+        error?: string;
+        details?: unknown;
+      };
+    } catch {
+      parsedBody = null;
+    }
+
+    const rawMsg = parsedBody?.message;
+    const message = Array.isArray(rawMsg)
+      ? rawMsg.join('; ')
+      : typeof rawMsg === 'string' && rawMsg.trim() !== ''
+        ? rawMsg
+        : `Yêu cầu thất bại (${res.status} ${res.statusText})`;
+
+    if (res.status === 401 && !skipAuthRedirect && typeof window !== 'undefined') {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('refreshToken');
       localStorage.removeItem('iuh_user');
       document.cookie = 'accessToken=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'iuh_user=; path=/; max-age=0; SameSite=Lax';
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = '/login';
-      // Throw so callers don't try to process undefined data
-      throw new Error('Session expired. Please log in again.');
+      const currentPath = window.location.pathname;
+      if (currentPath !== '/login' && currentPath !== '/register') {
+        const redirectTarget = encodeURIComponent(currentPath + window.location.search);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = `/login?redirect=${redirectTarget}`;
+      }
+      throw new ApiError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401, 'UNAUTHORIZED');
     }
-    throw new Error(`API ${fullUrl} failed: ${res.status} ${res.statusText}`);
+
+    throw new ApiError(message, res.status, parsedBody?.code, parsedBody?.details ?? parsedBody);
   }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   return res.json() as Promise<T>;
 }
 
@@ -271,6 +342,64 @@ export async function updateOrder(id: string, data: Partial<ApiOrder>): Promise<
     method: 'PATCH',
     body: JSON.stringify(data),
   });
+}
+
+export interface ApiOrderTimelineItem {
+  id: string;
+  status: OrderStatus;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ApiOrderPickupTaskBrief {
+  id: string;
+  status: string;
+  driverId: string;
+  driverName: string | null;
+  driverPhone: string | null;
+  driverLicensePlate: string | null;
+  targetHubId: string;
+  targetHubName: string | null;
+  pickupPhotoUrl: string | null;
+  failureReason: string | null;
+  assignedAt: string | null;
+  startedAt: string | null;
+  pickedUpAt: string | null;
+  handedOverAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ApiOrderDetail extends Order {
+  source?: 'ADMIN' | 'EXCEL' | 'ONLINE';
+  pickupMethod?: 'DOOR_PICKUP' | 'DROP_OFF_AT_HUB';
+  serviceType?: 'STANDARD' | 'EXPRESS';
+  feePayer?: 'SENDER' | 'RECEIVER';
+  pickupAddress?: string | null;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  pickedUpAt?: string | null;
+  hubArrivedAt?: string | null;
+  updatedAt?: string;
+  itemName?: string | null;
+  declaredValue?: number;
+  insuranceFee?: number;
+  driverCollectAmount?: number;
+  pickupDepot?: { id: string; name: string; address?: string; regionId?: string } | null;
+  currentDepot?: { id: string; name: string; address?: string; regionId?: string } | null;
+  customer?: { id: string; fullName: string; phone?: string; email?: string | null } | null;
+  driverPhone?: string | null;
+  driverLicensePlate?: string | null;
+  pickupDriverName?: string | null;
+  pickupDriverPhone?: string | null;
+  pickupDriverLicensePlate?: string | null;
+  zoneName?: string | null;
+  timeline?: ApiOrderTimelineItem[];
+  pickupTasks?: ApiOrderPickupTaskBrief[];
+}
+
+/** Fetch full single order detail (3PL sender/hub/driver/timeline/pickupTasks) */
+export async function fetchOrderDetail(orderId: string): Promise<ApiOrderDetail> {
+  return apiFetch<ApiOrderDetail>(`/orders/${encodeURIComponent(orderId)}`);
 }
 
 /** Fetch POD data for a specific order */
@@ -417,7 +546,7 @@ export async function fetchDriverActiveOrders(driverId: string): Promise<ApiOrde
 export async function fetchDrivers(hubId?: string): Promise<Driver[]> {
   const query = hubId ? `&hubId=${encodeURIComponent(hubId)}` : '';
   const res = await apiFetch<{ data: unknown[] }>(`/drivers?limit=100${query}`);
-  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string } };
+  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string | null } };
   return (res.data as RawDriver[]).map((d) => ({
     ...d,
     fullName: d.user?.fullName || '',
@@ -435,13 +564,29 @@ export async function fetchOnlineDrivers(hubId?: string, regionId?: string): Pro
   if (regionId) params.append('regionId', regionId);
   const qs = params.toString();
   const res = await apiFetch<{ data: unknown[] }>(`/drivers?${qs}`);
-  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string } };
+  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string | null } };
   return (res.data as RawDriver[]).map((d) => ({
     ...d,
     fullName: d.user?.fullName || '',
     phone: d.user?.phone || '',
     email: d.user?.email || '',
   }));
+}
+
+/** Dedicated return flow: FAILED -> RETURNING (ADMIN/DISPATCHER) */
+export async function startOrderReturnApi(id: string, returnReason: string): Promise<ApiOrder> {
+  return apiFetch<ApiOrder>(`/orders/${encodeURIComponent(id)}/return/start`, {
+    method: 'POST',
+    body: JSON.stringify({ returnReason }),
+  });
+}
+
+/** Dedicated return flow: RETURNING -> RETURNED with RETURN_FEE_PENDING (ADMIN/DISPATCHER) */
+export async function completeOrderReturnApi(id: string, note?: string): Promise<ApiOrder> {
+  return apiFetch<ApiOrder>(`/orders/${encodeURIComponent(id)}/return/complete`, {
+    method: 'POST',
+    body: JSON.stringify(note?.trim() ? { note: note.trim() } : {}),
+  });
 }
 
 export interface CreateDriverAccountPayload {
@@ -814,7 +959,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
 
 /** GET /reports/kpis — KPI metrics, weekly trends, shift reconciliation overview */
 export async function fetchReportKpis(
-  period: 'week' | 'month' | 'custom' = 'week',
+  period: 'week' | 'month' | 'quarter' | 'custom' = 'week',
   startDate?: string,
   endDate?: string,
 ): Promise<ReportKpis> {
@@ -839,17 +984,30 @@ export async function bulkReconcileShifts(
   });
 }
 
+export interface ReconcileShiftResponse {
+  success: boolean;
+  reconciled?: boolean;
+  hasDiscrepancy?: boolean;
+  hasPodShortfall?: boolean;
+  codCollected?: number;
+  codSubmitted?: number;
+  discrepancy?: number;
+  reconciledOrderIds?: string[];
+  shortfallOrderIds?: string[];
+  message: string;
+}
+
 /** PATCH /reports/shifts/:id/reconcile — Approve COD reconciliation for a shift */
 export async function reconcileShift(
   shiftId: string,
   submittedAmount: number,
   notes?: string,
-): Promise<{ success: boolean; message: string }> {
-  return apiFetch<{ success: boolean; message: string }>(
+): Promise<ReconcileShiftResponse> {
+  return apiFetch<ReconcileShiftResponse>(
     `/reports/shifts/${shiftId}/reconcile`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ submittedAmount, notes }),
+      body: JSON.stringify(notes ? { submittedAmount, notes } : { submittedAmount }),
     },
   );
 }
@@ -884,7 +1042,9 @@ export async function downloadReportExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-doi-soat-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  const rangeSuffix =
+    startDate && endDate ? `${startDate}_den_${endDate}` : new Date().toISOString().split('T')[0];
+  a.download = `Bao-cao-doi-soat-SmartExpress-${rangeSuffix}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -924,16 +1084,32 @@ export async function exportOrdersExcel(params?: {
 import type { AnalyticsData } from '@/types/domain';
 
 /** GET /reports/analytics — Revenue, top drivers, top customers analytics */
-export async function fetchAnalytics(days: number = 7): Promise<AnalyticsData> {
-  return apiFetch<AnalyticsData>(`/reports/analytics?days=${days}`);
+export async function fetchAnalytics(
+  days: number = 7,
+  startDate?: string,
+  endDate?: string,
+): Promise<AnalyticsData> {
+  const params = new URLSearchParams({ days: String(days) });
+  if (startDate && endDate) {
+    params.append('startDate', startDate);
+    params.append('endDate', endDate);
+  }
+  return apiFetch<AnalyticsData>(`/reports/analytics?${params.toString()}`);
 }
 
 /** GET /reports/export-analytics — Download analytics Excel report */
 export async function downloadAnalyticsExcel(
   days: number,
   type: 'revenue' | 'top_drivers' | 'top_customers',
+  startDate?: string,
+  endDate?: string,
 ): Promise<void> {
-  const fullUrl = `${API_BASE}/reports/export-analytics?days=${days}&type=${type}`;
+  const params = new URLSearchParams({ days: String(days), type });
+  if (startDate && endDate) {
+    params.append('startDate', startDate);
+    params.append('endDate', endDate);
+  }
+  const fullUrl = `${API_BASE}/reports/export-analytics?${params.toString()}`;
   let token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
   if (!token && typeof document !== 'undefined') {
     const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
@@ -960,7 +1136,15 @@ export async function downloadAnalyticsExcel(
   const objectUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `Bao-cao-${suffix}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
+  const periodLabel =
+    startDate && endDate
+      ? `${startDate}_den_${endDate}`
+      : days <= 7
+        ? 'tuan-nay'
+        : days <= 31
+          ? 'thang-nay'
+          : 'theo-quy';
+  a.download = `Bao-cao-${suffix}-${periodLabel}-SmartExpress-${new Date().toISOString().split('T')[0]}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

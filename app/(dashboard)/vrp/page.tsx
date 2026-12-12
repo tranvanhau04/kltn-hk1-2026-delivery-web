@@ -731,7 +731,7 @@ function VrpPage() {
   }, [selectedOrders, availableDrivers, displayDepot, isOptimizing, selectedHubId, toast]);
 
   const handleConfirm = useCallback(async () => {
-    if (!solution || solution.routes.length === 0) return;
+    if (!solution || solution.routes.length === 0 || isConfirming) return;
     setIsConfirming(true);
     try {
       // Build payload strictly from updated solution.routes so manual overrides are guaranteed
@@ -905,7 +905,7 @@ function VrpPage() {
               availableDrivers.map((driver) => (
                 <div key={driver.userId} className="flex items-center gap-2.5 p-2 rounded-md bg-slate-50/70 border border-slate-200/60 hover:bg-slate-100/70 transition-colors">
                   <div className="w-7 h-7 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-semibold text-xs shrink-0">
-                    {driver.fullName.charAt(0)}
+                    {(driver.fullName || 'T').charAt(0)}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium text-slate-800 truncate">{driver.fullName}</p>
@@ -971,7 +971,8 @@ function VrpPage() {
             {solution && (
               <button
                 onClick={() => { setSolution(null); clearSelection(); }}
-                className="btn-secondary text-xs h-8 px-3"
+                disabled={isConfirming || isOptimizing}
+                className="btn-secondary text-xs h-8 px-3 disabled:opacity-50"
               >
                 <RefreshCw size={13} /> Đặt lại
               </button>
@@ -997,10 +998,10 @@ function VrpPage() {
             )}
             <button
               onClick={handleRunVRP}
-              disabled={selectedOrderIds.length === 0 || isOptimizing}
+              disabled={selectedOrderIds.length === 0 || isOptimizing || isConfirming}
               className={cn(
                 'btn-brand text-xs h-8 px-3.5 flex items-center gap-2 transition-colors',
-                (selectedOrderIds.length === 0 || isOptimizing) && 'opacity-50 cursor-not-allowed pointer-events-none'
+                (selectedOrderIds.length === 0 || isOptimizing || isConfirming) && 'opacity-50 cursor-not-allowed pointer-events-none'
               )}
               id="btn-run-vrp"
               aria-label="Tối ưu hóa tuyến đường (Optimize Routes)"

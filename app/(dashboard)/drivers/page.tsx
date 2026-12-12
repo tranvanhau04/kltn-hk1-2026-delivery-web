@@ -45,7 +45,7 @@ const DriverAvatarCell = React.memo(function DriverAvatarCell({ driver }: { driv
       </div>
       <div>
         <p className="text-sm font-medium text-slate-900">{driver.fullName}</p>
-        <p className="text-xs text-slate-500">{driver.email}</p>
+        <p className="text-xs text-slate-500">{driver.email || 'Chưa cập nhật email'}</p>
       </div>
     </div>
   );
@@ -68,6 +68,13 @@ function AddDriverModal({ onClose, onSubmit, depots }: {
   }) => void;
   depots: ApiDepot[];
 }) {
+  const vehicleDefaults: Record<VehicleType, { weight: string; volume: string }> = {
+    MOTORBIKE:  { weight: '30',   volume: '0.1' },
+    VAN_500KG:  { weight: '500',  volume: '4.2' },
+    TRUCK_1TON: { weight: '1000', volume: '8.5' },
+    TRUCK_2TON: { weight: '2000', volume: '16' },
+  };
+
   const [form, setForm] = useState({
     fullName: '',
     phone: '',
@@ -75,16 +82,9 @@ function AddDriverModal({ onClose, onSubmit, depots }: {
     licensePlate: '',
     vehicleType: 'MOTORBIKE' as VehicleType,
     depotId: depots[0]?.id || '',
-    maxWeightKg: '',
-    maxVolumeM3: '',
+    maxWeightKg: vehicleDefaults.MOTORBIKE.weight,
+    maxVolumeM3: vehicleDefaults.MOTORBIKE.volume,
   });
-
-  const vehicleDefaults: Record<VehicleType, { weight: string; volume: string }> = {
-    MOTORBIKE:  { weight: '30',   volume: '0.1' },
-    VAN_500KG:  { weight: '500',  volume: '4.2' },
-    TRUCK_1TON: { weight: '1000', volume: '8.5' },
-    TRUCK_2TON: { weight: '2000', volume: '16' },
-  };
 
   const handleVehicleChange = (vt: VehicleType) => {
     const defaults = vehicleDefaults[vt];
@@ -93,6 +93,9 @@ function AddDriverModal({ onClose, onSubmit, depots }: {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const defaults = vehicleDefaults[form.vehicleType];
+    const parsedWeight = parseFloat(form.maxWeightKg);
+    const parsedVolume = parseFloat(form.maxVolumeM3);
     onSubmit({
       fullName: form.fullName,
       phone: form.phone,
@@ -100,8 +103,8 @@ function AddDriverModal({ onClose, onSubmit, depots }: {
       licensePlate: form.licensePlate,
       vehicleType: form.vehicleType,
       depotId: form.depotId || undefined,
-      maxWeightKg: parseFloat(form.maxWeightKg) || 0,
-      maxVolumeM3: parseFloat(form.maxVolumeM3) || 0,
+      maxWeightKg: Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : parseFloat(defaults.weight),
+      maxVolumeM3: Number.isFinite(parsedVolume) && parsedVolume > 0 ? parsedVolume : parseFloat(defaults.volume),
       currentShiftStatus: 'OFFLINE', // Backend default
     });
   };

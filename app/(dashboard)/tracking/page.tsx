@@ -283,9 +283,7 @@ function mergeDriverData(
       vehicleType: (ld.vehicleType || 'MOTORBIKE') as Driver['vehicleType'],
       maxWeightKg: 50,
       maxVolumeM3: 0.2,
-      currentShiftStatus: (ld.currentShiftStatus === 'BUSY' || ld.currentShiftStatus === 'ONLINE_READY'
-        ? 'ON_DUTY'
-        : 'OFF_DUTY') as Driver['currentShiftStatus'],
+      currentShiftStatus: (ld.currentShiftStatus || 'OFFLINE') as Driver['currentShiftStatus'],
       currentLat: pos ? pos.lat : (ld.currentLat ?? undefined),
       currentLng: pos ? pos.lng : (ld.currentLng ?? undefined),
       currentSpeedKmh: undefined,
@@ -334,14 +332,14 @@ function DriverSlideOver({ driver, position, onClose, liveData }: {
         <div className="p-4 bg-slate-950 border-b border-slate-800 shrink-0">
           <div className="flex items-start justify-between mb-3">
             <div className="w-10 h-10 rounded-md bg-slate-800 border border-slate-700 flex items-center justify-center text-white font-semibold text-base">
-              {driver.fullName.charAt(0)}
+              {(driver.fullName || 'T').charAt(0)}
             </div>
             <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800 transition-colors cursor-pointer z-10">
               <X size={16} />
             </button>
           </div>
-          <h3 className="text-white font-semibold text-sm">{driver.fullName}</h3>
-          <p className="text-slate-400 text-xs mt-0.5 font-mono">{driver.licensePlate} · {VEHICLE_LABELS[driver.vehicleType] || driver.vehicleType.replace(/_/g, ' ')}</p>
+          <h3 className="text-white font-semibold text-sm">{driver.fullName || 'Tài xế'}</h3>
+          <p className="text-slate-400 text-xs mt-0.5 font-mono">{driver.licensePlate || 'N/A'} · {VEHICLE_LABELS[driver.vehicleType] || String(driver.vehicleType || 'MOTORBIKE').replace(/_/g, ' ')}</p>
           <div className="mt-2.5 flex items-center gap-2">
             <StatusBadge status={driver.currentShiftStatus} className="text-[11px]" />
           </div>
@@ -359,9 +357,9 @@ function DriverSlideOver({ driver, position, onClose, liveData }: {
           <div className="p-3.5 text-center font-mono">
             <div className="flex items-center justify-center gap-1 text-slate-800 mb-0.5">
               <MapPin size={13} className="text-indigo-600" />
-              <span className="text-xs font-semibold">{position.lat.toFixed(4)}</span>
+              <span className="text-xs font-semibold">{Number(position?.lat ?? 0).toFixed(4)}</span>
             </div>
-            <p className="text-[11px] text-slate-500">{position.lng.toFixed(4)}</p>
+            <p className="text-[11px] text-slate-500">{Number(position?.lng ?? 0).toFixed(4)}</p>
           </div>
         </div>
 
@@ -499,8 +497,8 @@ export default function TrackingPage() {
     if (!q) return activeDrivers;
     return activeDrivers.filter(
       (d) =>
-        d.fullName.toLowerCase().includes(q) ||
-        d.licensePlate.toLowerCase().includes(q),
+        (d.fullName ?? '').toLowerCase().includes(q) ||
+        (d.licensePlate ?? '').toLowerCase().includes(q),
     );
   }, [activeDrivers, debouncedSearch]);
 

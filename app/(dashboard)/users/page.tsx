@@ -24,6 +24,7 @@ const ROLE_CONFIG: Record<UserRole, { label: string; className: string }> = {
   ADMIN:      { label: 'Quản trị viên', className: 'badge badge-failed' },
   DISPATCHER: { label: 'Điều phối',     className: 'badge badge-assigned' },
   DRIVER:     { label: 'Tài xế',        className: 'badge badge-delivered' },
+  CUSTOMER:   { label: 'Khách hàng',    className: 'badge bg-sky-100 text-sky-700' },
 };
 
 function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (u: { fullName: string; email: string; phone: string; role: UserRole }) => void }) {
@@ -75,8 +76,12 @@ function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit:
           />
         </div>
         <div>
-          <label className="block text-sm font-500 text-gray-700 mb-1.5">Số điện thoại</label>
+          <label className="block text-sm font-500 text-gray-700 mb-1.5">Số điện thoại *</label>
           <input
+            required
+            type="tel"
+            pattern="^(0|\+84)[35789][0-9]{8}$"
+            title="Số điện thoại Việt Nam hợp lệ (10 số bắt đầu bằng 03, 05, 07, 08, 09 hoặc +84)"
             value={form.phone}
             onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
             placeholder="0901234567"
@@ -145,6 +150,7 @@ function UsersPage() {
       ADMIN: 0,
       DISPATCHER: 0,
       DRIVER: 0,
+      CUSTOMER: 0,
     };
     for (const u of users) {
       if (u.role in counts) {
@@ -160,7 +166,7 @@ function UsersPage() {
       const matchSearch =
         !q ||
         u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q) ||
         (u.phone && u.phone.includes(q));
       const matchFilter = filter === 'ALL' || u.role === filter;
       return matchSearch && matchFilter;
@@ -173,6 +179,7 @@ function UsersPage() {
       { label: 'Quản trị viên', value: 'ADMIN',      count: roleCounts.ADMIN },
       { label: 'Điều phối',     value: 'DISPATCHER', count: roleCounts.DISPATCHER },
       { label: 'Tài xế',        value: 'DRIVER',     count: roleCounts.DRIVER },
+      { label: 'Khách hàng',    value: 'CUSTOMER',   count: roleCounts.CUSTOMER },
     ],
     [users.length, roleCounts],
   );
@@ -193,7 +200,7 @@ function UsersPage() {
               <div>
                 <p className="text-sm font-medium text-slate-900">{u.fullName}</p>
                 <p className="text-xs text-slate-500 flex items-center gap-1">
-                  <Mail size={11} /> {u.email}
+                  <Mail size={11} /> {u.email || 'Chưa cập nhật email'}
                 </p>
               </div>
             </div>
