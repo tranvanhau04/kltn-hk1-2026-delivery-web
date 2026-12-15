@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { Suspense, useState, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Plus, Phone, Eye, Pencil, Navigation, Download } from 'lucide-react';
@@ -12,6 +12,7 @@ import type { Driver, VehicleType, DriverShiftStatus } from '@/types/domain';
 import { fetchDrivers, fetchDepots, createDriverAccount, updateDriverSpecs, updateShiftStatus, type ApiDepot } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useSyncedUrlSearch } from '@/hooks/useSyncedUrlSearch';
 import { cn } from '@/lib/utils';
 
 const ImportDriversExcelModal = dynamic(
@@ -373,11 +374,11 @@ function DriverDetailModal({
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export default function DriversPage() {
+function DriversPageContent() {
   const toast = useToast();
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [depots, setDepots] = useState<ApiDepot[]>([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useSyncedUrlSearch();
   const debouncedSearch = useDebounce(search, 300);
   const [hubFilter, setHubFilter] = useState('');
   const [showAddDriver, setShowAddDriver] = useState(false);
@@ -666,5 +667,13 @@ export default function DriversPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function DriversPage() {
+  return (
+    <Suspense fallback={null}>
+      <DriversPageContent />
+    </Suspense>
   );
 }

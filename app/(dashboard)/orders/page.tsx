@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { Suspense, useState, useMemo, useCallback, useEffect } from 'react';
 import {
   Plus, Download, Eye, Pencil,
   MapPin, Phone, User, Clock,
@@ -34,6 +34,7 @@ import {
 import type { Order, OrderStatus } from '@/types/domain';
 import { useToast } from '@/context/ToastContext';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useSyncedUrlSearch } from '@/hooks/useSyncedUrlSearch';
 import dynamic from 'next/dynamic';
 
 // Lazy-load modals to avoid SSR issues
@@ -1089,10 +1090,10 @@ const TRANSFER_FLOW_STATUSES: OrderStatus[] = ['READY_FOR_TRANSFER', 'IN_TRANSFE
 const EXCEPTION_STATUSES: OrderStatus[] = ['FAILED', 'RESCHEDULED'];
 const RETURN_FLOW_STATUSES: OrderStatus[] = ['RETURNING', 'RETURNED'];
 
-export default function OrdersPage() {
+function OrdersPageContent() {
   useApp(); // kept for backward-compat (layout etc.)
   const toast = useToast();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useSyncedUrlSearch();
   const debouncedSearch = useDebounce(search, 350);
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -1721,5 +1722,13 @@ export default function OrdersPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function OrdersPage() {
+  return (
+    <Suspense fallback={null}>
+      <OrdersPageContent />
+    </Suspense>
   );
 }

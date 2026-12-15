@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { Suspense, useState, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Plus, Mail, Phone, Shield, UserCheck, Pencil, Truck, Lock, Download } from 'lucide-react';
@@ -12,6 +12,7 @@ import type { User, UserRole } from '@/types/domain';
 import { useToast } from '@/context/ToastContext';
 import { useApp } from '@/context/AppContext';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useSyncedUrlSearch } from '@/hooks/useSyncedUrlSearch';
 import { formatDateTime, cn } from '@/lib/utils';
 import { withRoleGuard } from '@/components/auth/withRoleGuard';
 
@@ -120,7 +121,7 @@ function UsersPage() {
   const toast = useToast();
   const { currentUser } = useApp();
   const [users, setUsers] = useState<User[]>([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useSyncedUrlSearch();
   const debouncedSearch = useDebounce(search, 300);
   const [showInvite, setShowInvite] = useState(false);
   const [showImportExcel, setShowImportExcel] = useState(false);
@@ -388,4 +389,12 @@ function UsersPage() {
   );
 }
 
-export default withRoleGuard(UsersPage, ['ADMIN']);
+function GuardedUsersPage() {
+  return (
+    <Suspense fallback={null}>
+      <UsersPage />
+    </Suspense>
+  );
+}
+
+export default withRoleGuard(GuardedUsersPage, ['ADMIN']);

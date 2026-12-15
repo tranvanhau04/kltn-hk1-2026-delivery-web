@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useToast } from '@/context/ToastContext';
+import { useSyncedUrlSearch } from '@/hooks/useSyncedUrlSearch';
 import { ApiDepot, ApiZone, fetchDepots, fetchZones } from '@/lib/api';
 import {
   ApiError,
@@ -48,7 +49,7 @@ function formatDateTime(iso?: string | null): string {
   });
 }
 
-export default function HubIntakePage() {
+function HubIntakePageContent() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('inbound');
 
@@ -58,7 +59,7 @@ export default function HubIntakePage() {
 
   // Active Hub workspace filter
   const [selectedHubId, setSelectedHubId] = useState('');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [searchFilter, setSearchFilter] = useSyncedUrlSearch();
 
   // Lists
   const [inboundTasks, setInboundTasks] = useState<HubInboundTaskItem[]>([]);
@@ -1827,5 +1828,13 @@ export default function HubIntakePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function HubIntakePage() {
+  return (
+    <Suspense fallback={null}>
+      <HubIntakePageContent />
+    </Suspense>
   );
 }
