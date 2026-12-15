@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -21,6 +21,7 @@ import {
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { AutoAssignPreviewModal } from '@/components/pickups/AutoAssignPreviewModal';
 import { useToast } from '@/context/ToastContext';
+import { useUrlSearchListener } from '@/hooks/useSyncedUrlSearch';
 import { ApiDepot, fetchDepots, fetchDrivers } from '@/lib/api';
 import {
   ApiError,
@@ -68,7 +69,7 @@ function formatDateTime(iso?: string | null): string {
   });
 }
 
-export default function PickupsPage() {
+function PickupsPageContent() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('pending');
 
@@ -99,6 +100,18 @@ export default function PickupsPage() {
   const [taskHubFilter, setTaskHubFilter] = useState('');
   const [taskDriverFilter, setTaskDriverFilter] = useState('');
   const [taskSearch, setTaskSearch] = useState('');
+
+  const handleUrlSearch = useCallback(
+    (q: string) => {
+      if (activeTab === 'tasks') {
+        setTaskSearch(q);
+      } else {
+        setPendingSearch(q);
+      }
+    },
+    [activeTab],
+  );
+  useUrlSearchListener(handleUrlSearch);
   const [taskPage, setTaskPage] = useState(1);
   const [loadingTasks, setLoadingTasks] = useState(true);
 
@@ -1862,5 +1875,13 @@ export default function PickupsPage() {
         onConfirm={(note) => void handleConfirmAutoAssign(note)}
       />
     </div>
+  );
+}
+
+export default function PickupsPage() {
+  return (
+    <Suspense fallback={null}>
+      <PickupsPageContent />
+    </Suspense>
   );
 }

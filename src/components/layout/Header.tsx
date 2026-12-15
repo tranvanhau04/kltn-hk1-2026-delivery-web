@@ -4,11 +4,14 @@ import React, { useState, useRef, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Search, Bell, Settings, ChevronDown, Check,
-  Package, Truck, AlertTriangle, CheckCircle,
+  Package, Truck, AlertTriangle, CheckCircle, Loader2,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, formatTime } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { formatTime } from '@/lib/utils';
+import { fetchOrders, searchDrivers, type ApiOrder } from '@/lib/api';
+import { useDebounce } from '@/hooks/useDebounce';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import type { Driver } from '@/types/domain';
 
 const PAGE_TITLES: Record<string, { title: string; breadcrumb: string[] }> = {
   '/dashboard': { title: 'Tổng quan', breadcrumb: ['Trang chủ'] },
@@ -46,6 +49,15 @@ const NOTIF_COLORS: Record<string, string> = {
   error:   'bg-red-50 text-red-600',
 };
 
+const SEARCHABLE_LIST_ROUTES = new Set([
+  '/orders',
+  '/drivers',
+  '/pickups',
+  '/hub-intake',
+  '/transfers',
+  '/users',
+]);
+
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
@@ -53,6 +65,12 @@ export function Header() {
   const [showNotifs, setShowNotifs] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [matchedOrders, setMatchedOrders] = useState<ApiOrder[]>([]);
+  const [matchedDrivers, setMatchedDrivers] = useState<Driver[]>([]);
+  const searchRef = useRef<HTMLDivElement>(null);
   const notifsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -65,12 +83,54 @@ export function Header() {
   // Close dropdowns on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false);
       if (notifsRef.current && !notifsRef.current.contains(e.target as Node)) setShowNotifs(false);
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setShowProfile(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Live search Orders + Drivers for quick popover
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (!q) {
+      setMatchedOrders([]);
+      setMatchedDrivers([]);
+      setIsSearching(false);
+      return;
+    }
+
+    let active = true;
+    setIsSearching(true);
+    Promise.all([
+      fetchOrders({ search: q, limit: 5 }).then((res) => res.data).catch(() => [] as ApiOrder[]),
+      searchDrivers(q, 5).catch(() => [] as Driver[]),
+    ])
+      .then(([orders, drivers]) => {
+        if (!active) return;
+        setMatchedOrders(orders);
+        setMatchedDrivers(drivers);
+      })
+      .finally(() => {
+        if (active) setIsSearching(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [debouncedSearch]);
+
+  const navigateWithSearch = (targetRoute: string, query: string, replaceCurrent = false) => {
+    const trimmed = query.trim();
+    const url = trimmed ? `${targetRoute}?search=${encodeURIComponent(trimmed)}` : targetRoute;
+    setSearchOpen(false);
+    if (replaceCurrent) {
+      router.replace(url);
+    } else {
+      router.push(url);
+    }
+  };
 
   return (
     <header className="header flex items-center gap-3 px-6 bg-white border-b border-slate-200 z-30">
@@ -98,35 +158,158 @@ export function Header() {
       </div>
 
       {/* Global Search */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (search.trim()) {
-            router.push(`/orders?search=${encodeURIComponent(search.trim())}`);
-          }
-        }}
-        className="relative hidden md:flex items-center w-64"
-      >
-        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm đơn hàng, tài xế (Enter)..."
-          className="input-base pl-9 pr-7 h-8 text-xs w-full bg-slate-50/70 focus:bg-white"
-          id="header-global-search"
-        />
-        {search && (
-          <button
-            type="button"
-            onClick={() => setSearch('')}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm font-bold"
-            title="Xóa tìm kiếm"
-          >
-            ×
-          </button>
+      <div ref={searchRef} className="relative hidden md:block w-72">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = search.trim();
+            if (!q) {
+              if (SEARCHABLE_LIST_ROUTES.has(pathname)) {
+                navigateWithSearch(pathname, '', true);
+              }
+              return;
+            }
+            if (SEARCHABLE_LIST_ROUTES.has(pathname)) {
+              navigateWithSearch(pathname, q, true);
+              return;
+            }
+            if (matchedDrivers.length > 0 && matchedOrders.length === 0) {
+              navigateWithSearch('/drivers', q);
+              return;
+            }
+            navigateWithSearch('/orders', q);
+          }}
+          className="relative flex items-center w-full"
+        >
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onFocus={() => {
+              if (search.trim()) setSearchOpen(true);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearch(val);
+              setSearchOpen(Boolean(val.trim()));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSearchOpen(false);
+            }}
+            placeholder="Tìm đơn hàng, tài xế (Enter)..."
+            className="input-base pl-9 pr-7 h-8 text-xs w-full bg-slate-50/70 focus:bg-white"
+            id="header-global-search"
+            autoComplete="off"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setMatchedOrders([]);
+                setMatchedDrivers([]);
+                setSearchOpen(false);
+                if (SEARCHABLE_LIST_ROUTES.has(pathname)) {
+                  navigateWithSearch(pathname, '', true);
+                }
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm font-bold"
+              title="Xóa tìm kiếm"
+            >
+              ×
+            </button>
+          )}
+        </form>
+
+        {searchOpen && search.trim().length > 0 && (
+          <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-lg border border-slate-200 shadow-lg z-50 overflow-hidden max-h-96 overflow-y-auto">
+            {isSearching ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+                <Loader2 size={14} className="animate-spin text-slate-400" />
+                <span>Đang tìm đơn hàng & tài xế...</span>
+              </div>
+            ) : matchedOrders.length === 0 && matchedDrivers.length === 0 ? (
+              <div className="py-6 px-4 text-center text-xs text-slate-400">
+                Không tìm thấy đơn hàng hoặc tài xế khớp &ldquo;{search.trim()}&rdquo;
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {matchedOrders.length > 0 && (
+                  <div className="py-1.5">
+                    <div className="px-3 py-1 flex items-center justify-between">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Đơn hàng ({matchedOrders.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateWithSearch('/orders', search)}
+                        className="text-[10px] font-medium text-indigo-600 hover:text-indigo-800"
+                      >
+                        Xem tất cả
+                      </button>
+                    </div>
+                    {matchedOrders.map((ord) => (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => navigateWithSearch('/orders', ord.code)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Package size={13} className="text-slate-400 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-mono font-semibold text-slate-900 truncate">{ord.code}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {ord.receiverName} · {ord.receiverPhone}
+                            </p>
+                          </div>
+                        </div>
+                        <StatusBadge status={ord.status} showDot={false} className="text-[10px] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {matchedDrivers.length > 0 && (
+                  <div className="py-1.5">
+                    <div className="px-3 py-1 flex items-center justify-between">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Tài xế ({matchedDrivers.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateWithSearch('/drivers', search)}
+                        className="text-[10px] font-medium text-indigo-600 hover:text-indigo-800"
+                      >
+                        Xem tất cả
+                      </button>
+                    </div>
+                    {matchedDrivers.map((drv) => (
+                      <button
+                        key={drv.userId}
+                        type="button"
+                        onClick={() => navigateWithSearch('/drivers', drv.fullName || drv.licensePlate)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Truck size={13} className="text-indigo-500 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-slate-900 truncate">{drv.fullName}</p>
+                            <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                              {drv.licensePlate}{drv.depot?.name ? ` · ${drv.depot.name}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <StatusBadge status={drv.currentShiftStatus} showDot={false} className="text-[10px] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
-      </form>
+      </div>
 
       {/* Notifications */}
       <div ref={notifsRef} className="relative">

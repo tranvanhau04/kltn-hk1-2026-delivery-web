@@ -7,6 +7,7 @@ import {
   ChevronRight, RefreshCw,
   Weight, Box, Send, MapPin, Truck, Phone, Loader2,
   ChevronUp, ChevronDown, PanelLeftClose, PanelLeftOpen,
+  Search, X,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { CascadingRegionHubSelect } from '@/components/common/CascadingRegionHubSelect';
@@ -472,6 +473,9 @@ function VrpPage() {
   const [selectedHubId, setSelectedHubId] = useState<string>('');
   const [onlineDrivers, setOnlineDrivers] = useState<Driver[]>([]);
   const [isLeftPanelOpen, setIsLeftPanelOpen] = useState(true);
+  const [orderFilter, setOrderFilter] = useState('');
+  const [driverFilter, setDriverFilter] = useState('');
+  const [showDriverSearch, setShowDriverSearch] = useState(false);
 
   const handleMoveStop = useCallback(
     (routeIndex: number, stopIndex: number, direction: 'up' | 'down') => {
@@ -554,14 +558,41 @@ function VrpPage() {
 
   const newOrders = orderPool;
   const availableDrivers = onlineDrivers;
+
+  const filteredNewOrders = useMemo(() => {
+    const q = orderFilter.trim().toLowerCase();
+    if (!q) return newOrders;
+    return newOrders.filter(
+      (o) =>
+        o.code.toLowerCase().includes(q) ||
+        o.receiverName.toLowerCase().includes(q) ||
+        o.receiverPhone.toLowerCase().includes(q) ||
+        o.deliveryAddress.toLowerCase().includes(q) ||
+        (o.depot?.name ?? '').toLowerCase().includes(q),
+    );
+  }, [newOrders, orderFilter]);
+
+  const filteredDrivers = useMemo(() => {
+    const q = driverFilter.trim().toLowerCase();
+    if (!q) return availableDrivers;
+    return availableDrivers.filter(
+      (d) =>
+        d.fullName.toLowerCase().includes(q) ||
+        (d.licensePlate ?? '').toLowerCase().includes(q) ||
+        (d.phone ?? '').toLowerCase().includes(q) ||
+        (d.depot?.name ?? '').toLowerCase().includes(q),
+    );
+  }, [availableDrivers, driverFilter]);
+
   const selectedOrders = useMemo(
     () => newOrders.filter((o) => selectedOrderIds.includes(o.id)),
     [newOrders, selectedOrderIds]
   );
 
   const handleSelectAllNew = useCallback(() => {
-    setSelectedOrderIds(newOrders.map((o) => o.id));
-  }, [newOrders, setSelectedOrderIds]);
+    const filteredIds = filteredNewOrders.map((o) => o.id);
+    setSelectedOrderIds(Array.from(new Set([...selectedOrderIds, ...filteredIds])));
+  }, [filteredNewOrders, selectedOrderIds, setSelectedOrderIds]);
 
   const displayDepot = useMemo<Depot>(() => {
     const found = depots.find((d) => d.id === selectedHubId);
@@ -818,11 +849,31 @@ function VrpPage() {
               </button>
             </div>
             <p className="text-xs text-slate-500 tabular-nums">{selectedOrderIds.length}/{newOrders.length} đã chọn</p>
+            <div className="relative mt-2">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={orderFilter}
+                onChange={(e) => setOrderFilter(e.target.value)}
+                placeholder="Lọc mã đơn, khách, địa chỉ..."
+                className="w-full h-7 pl-7 pr-7 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-slate-400 transition-colors"
+              />
+              {orderFilter && (
+                <button
+                  type="button"
+                  onClick={() => setOrderFilter('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  title="Xóa lọc đơn hàng"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
             <button
               onClick={handleSelectAllNew}
-              className="w-full mt-2 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 hover:text-slate-900 transition-colors tabular-nums"
+              className="w-full mt-1.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 hover:text-slate-900 transition-colors tabular-nums"
             >
-              Chọn tất cả ({newOrders.length})
+              Chọn tất cả ({orderFilter.trim() ? filteredNewOrders.length : newOrders.length})
             </button>
           </div>
 
@@ -832,8 +883,20 @@ function VrpPage() {
                 <Package size={24} className="opacity-30" />
                 <p className="text-xs">Không có đơn hàng mới</p>
               </div>
+            ) : filteredNewOrders.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 py-8 text-center text-slate-400">
+                <Search size={20} className="opacity-30" />
+                <p className="text-xs">Không tìm thấy đơn phù hợp</p>
+                <button
+                  type="button"
+                  onClick={() => setOrderFilter('')}
+                  className="text-[11px] font-medium text-slate-700 hover:text-slate-900 underline"
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
             ) : (
-              newOrders.map((order) => {
+              filteredNewOrders.map((order) => {
                 const selected = selectedOrderIds.includes(order.id);
                 return (
                   <button
@@ -890,19 +953,76 @@ function VrpPage() {
 
         {/* Available Fleet */}
         <div className="card flex-[2_2_0%] flex flex-col min-h-0 overflow-hidden">
-          <div className="p-3.5 border-b border-slate-200 shrink-0 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wider">Đội xe khả dụng</h3>
-            <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded tabular-nums">
-              {availableDrivers.length} online
-            </span>
+          <div className="p-3.5 border-b border-slate-200 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wider">Đội xe khả dụng</h3>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDriverSearch((prev) => {
+                      const next = !prev;
+                      if (!next) setDriverFilter('');
+                      return next;
+                    });
+                  }}
+                  className={cn(
+                    'w-6 h-6 rounded flex items-center justify-center border transition-colors',
+                    showDriverSearch || driverFilter
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-500 border-slate-200 hover:text-slate-900 hover:bg-slate-50',
+                  )}
+                  title="Tìm kiếm tài xế khả dụng"
+                >
+                  <Search size={12} />
+                </button>
+                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded tabular-nums">
+                  {availableDrivers.length} online
+                </span>
+              </div>
+            </div>
+            {showDriverSearch && (
+              <div className="relative mt-2">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={driverFilter}
+                  onChange={(e) => setDriverFilter(e.target.value)}
+                  placeholder="Tìm tên tài xế, biển số, SĐT..."
+                  className="w-full h-7 pl-7 pr-7 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-slate-400 transition-colors"
+                />
+                {driverFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setDriverFilter('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    title="Xóa tìm tài xế"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto min-h-0 p-2 space-y-1.5">
             {availableDrivers.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400 bg-slate-50 rounded-md">
                 Không có tài xế nào đang sẵn sàng
               </div>
+            ) : filteredDrivers.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400 bg-slate-50 rounded-md space-y-1">
+                <p>Không tìm thấy tài xế phù hợp</p>
+                <button
+                  type="button"
+                  onClick={() => setDriverFilter('')}
+                  className="text-[11px] font-medium text-slate-700 hover:text-slate-900 underline"
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
             ) : (
-              availableDrivers.map((driver) => (
+              filteredDrivers.map((driver) => (
                 <div key={driver.userId} className="flex items-center gap-2.5 p-2 rounded-md bg-slate-50/70 border border-slate-200/60 hover:bg-slate-100/70 transition-colors">
                   <div className="w-7 h-7 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-semibold text-xs shrink-0">
                     {(driver.fullName || 'T').charAt(0)}

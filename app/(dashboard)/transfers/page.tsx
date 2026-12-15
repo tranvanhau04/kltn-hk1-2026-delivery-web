@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useToast } from '@/context/ToastContext';
+import { useUrlSearchListener } from '@/hooks/useSyncedUrlSearch';
 import { ApiDepot, fetchDepots } from '@/lib/api';
 import {
   ApiError,
@@ -55,7 +56,7 @@ function formatDateTime(iso?: string | null): string {
   });
 }
 
-export default function TransfersPage() {
+function TransfersPageContent() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('pending');
 
@@ -81,6 +82,14 @@ export default function TransfersPage() {
   const [transfers, setTransfers] = useState<HubTransferRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState<HubTransferStatus | ''>('');
   const [searchText, setSearchText] = useState('');
+
+  const handleUrlSearch = useCallback((q: string) => {
+    setSearchText(q);
+    if (q) {
+      setActiveTab('manifests');
+    }
+  }, []);
+  useUrlSearchListener(handleUrlSearch);
   const [statusCounts, setStatusCounts] = useState<Record<HubTransferStatus, number>>({
     CREATED: 0,
     IN_TRANSIT: 0,
@@ -1254,5 +1263,13 @@ export default function TransfersPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function TransfersPage() {
+  return (
+    <Suspense fallback={null}>
+      <TransfersPageContent />
+    </Suspense>
   );
 }
