@@ -555,6 +555,24 @@ export async function fetchDrivers(hubId?: string): Promise<Driver[]> {
   }));
 }
 
+/** Search drivers by name, phone, or license plate via backend query */
+export async function searchDrivers(search: string, limit = 5): Promise<Driver[]> {
+  const trimmed = search.trim();
+  if (!trimmed) return [];
+  const params = new URLSearchParams({
+    search: trimmed,
+    limit: String(limit),
+  });
+  const res = await apiFetch<{ data: unknown[] }>(`/drivers?${params.toString()}`);
+  type RawDriver = Driver & { user?: { fullName?: string; phone?: string; email?: string | null } };
+  return (res.data as RawDriver[]).map((d) => ({
+    ...d,
+    fullName: d.user?.fullName || '',
+    phone: d.user?.phone || '',
+    email: d.user?.email || '',
+  }));
+}
+
 /** Fetch online drivers (ONLINE_READY) from the backend, optionally filtered by hub or region */
 export async function fetchOnlineDrivers(hubId?: string, regionId?: string): Promise<Driver[]> {
   const params = new URLSearchParams();
