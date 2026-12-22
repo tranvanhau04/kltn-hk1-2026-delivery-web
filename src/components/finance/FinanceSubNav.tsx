@@ -12,6 +12,7 @@ import {
   BookOpen,
   History,
   ChevronRight,
+  Landmark,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
@@ -24,6 +25,7 @@ const ADMIN_TABS = [
   { href: '/dashboard/finance/payouts/create', label: 'Tạo phiếu chi', icon: PlusCircle, exact: true, allowDispatcher: false },
   { href: '/dashboard/finance/debts', label: 'Công nợ Shop', icon: BookOpen, exact: true, allowDispatcher: false },
   { href: '/dashboard/finance/settlements', label: 'Lịch sử đối soát', icon: History, exact: true, allowDispatcher: false },
+  { href: '/dashboard/finance/bank-transactions', label: 'Đối soát ngân hàng', icon: Landmark, exact: true, allowDispatcher: false },
 ];
 
 const CUSTOMER_TABS = [
@@ -96,7 +98,7 @@ export function FinanceSubNav({
                 key={tab.href}
                 href={tab.href}
                 className={cn(
-                  'inline-flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap',
+                  'inline-flex items-center gap-1.5 px-2.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap',
                   active
                     ? 'border-[#D92D20] text-[#D92D20]'
                     : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300',

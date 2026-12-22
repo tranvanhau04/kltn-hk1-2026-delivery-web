@@ -219,7 +219,7 @@ test.describe.serial('SmartExpress Phase 5.5b — Live API E2E (Tasks 1, 2, 3)',
     await expect(page.getByTestId('shortfall-detail-resolution-status')).toContainText('Đã xử lý');
   });
 
-  test('Task 2 Live — /reports does NOT fallback codSubmitted=0, shows driverCollectAmount, requires reason on discrepancy', async ({
+  test('Task 2 Live — /dashboard/finance/shifts does NOT fallback codSubmitted=0, shows driverCollectAmount, requires reason on discrepancy', async ({
     page,
   }) => {
     await page.goto('/login', { waitUntil: 'networkidle' });
@@ -228,7 +228,7 @@ test.describe.serial('SmartExpress Phase 5.5b — Live API E2E (Tasks 1, 2, 3)',
     await page.click('#btn-sign-in');
     await page.waitForURL('**/dashboard', { timeout: 15000 });
 
-    await page.goto('/reports', { waitUntil: 'networkidle' });
+    await page.goto('/dashboard/finance/shifts', { waitUntil: 'networkidle' });
 
     // Our pending shift has codSubmitted = 0 and codCollected > 0 => MUST show "Kiểm tra", NOT quick-approve
     const actionBtn = page.locator(`#btn-reconcile-${shiftPendingId}`);

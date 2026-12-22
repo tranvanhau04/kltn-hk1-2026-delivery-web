@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Globe, MapPin, Loader2 } from 'lucide-react';
+import { Globe, MapPin, Loader2, Lock } from 'lucide-react';
 import { fetchRegions, fetchDepots, type ApiDepot } from '@/lib/api';
 import type { Region } from '@/types/domain';
+import { useApp } from '@/context/AppContext';
 import { cn } from '@/lib/utils';
 
 export interface CascadingRegionHubSelectProps {
@@ -27,6 +28,10 @@ export function CascadingRegionHubSelect({
   className = '',
   size = 'md',
 }: CascadingRegionHubSelectProps) {
+  const { currentUser } = useApp();
+  const isHubLocked = currentUser?.role === 'DISPATCHER' && Boolean(currentUser.depotId);
+  const lockedDepotId = isHubLocked ? (currentUser?.depotId ?? '') : '';
+
   const [regions, setRegions] = useState<Region[]>([]);
   const [depots, setDepots] = useState<ApiDepot[]>([]);
   const [loadingRegions, setLoadingRegions] = useState<boolean>(true);
@@ -87,14 +92,33 @@ export function CascadingRegionHubSelect({
     };
   }, [selectedRegionId]);
 
-  // 3. If "All Hubs" is disallowed and no hub is currently selected, select the first available depot
+  // 3. Enforce locked Hub for DISPATCHER, or select first depot when "All Hubs" is disallowed
   useEffect(() => {
+    if (isHubLocked && lockedDepotId && selectedHubId !== lockedDepotId) {
+      const matched = depots.find((d) => d.id === lockedDepotId);
+      const matchedRegion = matched ? regions.find((r) => r.id === matched.regionId) : undefined;
+      if (matchedRegion && selectedRegionId !== matchedRegion.id) {
+        onRegionChange?.(matchedRegion.id, matchedRegion);
+      }
+      onHubChange(lockedDepotId, matched, matchedRegion);
+      return;
+    }
     if (!allowAllHubs && depots.length > 0 && !selectedHubId) {
       const firstDepot = depots[0];
       const currentRegion = regions.find((r) => r.id === selectedRegionId);
       onHubChange(firstDepot.id, firstDepot, currentRegion);
     }
-  }, [allowAllHubs, depots, selectedHubId, selectedRegionId, regions, onHubChange]);
+  }, [
+    isHubLocked,
+    lockedDepotId,
+    allowAllHubs,
+    depots,
+    selectedHubId,
+    selectedRegionId,
+    regions,
+    onRegionChange,
+    onHubChange,
+  ]);
 
   const handleRegionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newRegionId = e.target.value;
@@ -132,11 +156,11 @@ export function CascadingRegionHubSelect({
             id="region-select"
             value={selectedRegionId || ''}
             onChange={handleRegionChange}
-            disabled={loadingRegions}
+            disabled={loadingRegions || isHubLocked}
             className={cn(
               'bg-white border border-slate-200 text-slate-800 font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 cursor-pointer hover:border-slate-300 transition-colors pr-7',
               isSmall ? 'text-xs py-1 px-2.5 h-8' : 'text-xs py-1.5 px-3 h-9',
-              loadingRegions && 'opacity-60 cursor-not-allowed',
+              (loadingRegions || isHubLocked) && 'opacity-60 cursor-not-allowed',
             )}
             aria-label="Chọn khu vực quản lý"
           >
@@ -171,13 +195,13 @@ export function CascadingRegionHubSelect({
         <div className="relative">
           <select
             id="hub-select"
-            value={selectedHubId || ''}
+            value={isHubLocked ? lockedDepotId : selectedHubId || ''}
             onChange={handleHubChange}
-            disabled={loadingDepots || (!allowAllHubs && depots.length === 0)}
+            disabled={loadingDepots || isHubLocked || (!allowAllHubs && depots.length === 0)}
             className={cn(
               'bg-white border border-slate-200 text-slate-800 font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 cursor-pointer hover:border-slate-300 transition-colors pr-7 max-w-[220px] truncate',
               isSmall ? 'text-xs py-1 px-2.5 h-8' : 'text-xs py-1.5 px-3 h-9',
-              loadingDepots && 'opacity-60 cursor-not-allowed',
+              (loadingDepots || isHubLocked) && 'opacity-70 cursor-not-allowed',
             )}
             aria-label="Chọn Hub / Kho điều phối"
           >
@@ -208,6 +232,14 @@ export function CascadingRegionHubSelect({
             </div>
           )}
         </div>
+        {isHubLocked && (
+          <span
+            title="Tài khoản điều phối viên bị giới hạn trong Hub được phân công"
+            className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+          >
+            <Lock size={10} /> Hub cố định
+          </span>
+        )}
       </div>
     </div>
   );

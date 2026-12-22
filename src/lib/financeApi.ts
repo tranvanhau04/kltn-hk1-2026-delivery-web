@@ -635,3 +635,60 @@ export async function fetchDebtsOverview(params?: {
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return apiFetch<DebtsOverviewResponse>(`/settlements/debts/overview${suffix}`);
 }
+
+
+// ─── Phase 4: SePay Webhook + VietQR + Gated Mock Simulator ───────────────────
+
+export interface BankTransactionItem {
+  id: string;
+  provider: 'SEPAY' | 'MOCK';
+  externalTxId: string;
+  direction: 'IN' | 'OUT';
+  amount: number;
+  transferContent: string;
+  accountNo: string | null;
+  gateway: string | null;
+  transactionAt: string | null;
+  matchedType: 'COD_PAYOUT' | 'SHOP_DEBT' | null;
+  matchedId: string | null;
+  status: 'RECEIVED' | 'MATCHED' | 'UNMATCHED' | 'AMOUNT_MISMATCH' | 'DUPLICATE' | 'FAILED';
+  errorNote: string | null;
+  createdAt: string;
+}
+
+export interface BankTransactionsResponse {
+  data: BankTransactionItem[];
+  simulatorEnabled: boolean;
+}
+
+export interface PayoutVietQrResponse {
+  payoutId: string;
+  payoutCode: string;
+  status: CodPayoutStatus;
+  amount: number;
+  bankName: string | null;
+  bankAccountNo: string | null;
+  bankAccountHolder: string | null;
+  transferContent: string;
+  qrImageUrl: string | null;
+  simulatorEnabled: boolean;
+}
+
+export async function fetchBankTransactions(status?: string): Promise<BankTransactionsResponse> {
+  const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+  return apiFetch<BankTransactionsResponse>(`/payments/bank-transactions${qs}`);
+}
+
+export async function fetchPayoutVietQr(payoutId: string): Promise<PayoutVietQrResponse> {
+  return apiFetch<PayoutVietQrResponse>(`/payments/payouts/${encodeURIComponent(payoutId)}/vietqr`);
+}
+
+export async function triggerBankSimulator(
+  payoutId: string,
+  amountOverride?: number,
+): Promise<{ ok: boolean; status: string; reason?: string; payoutStatus?: string }> {
+  return apiFetch('/payments/simulator/trigger', {
+    method: 'POST',
+    body: JSON.stringify({ payoutId, amountOverride }),
+  });
+}
