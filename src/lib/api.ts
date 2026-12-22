@@ -666,6 +666,7 @@ export interface CreateUserPayload {
   email?: string;
   phone: string;
   role: string;
+  depotId?: string | null;
   password?: string;
 }
 
@@ -673,6 +674,13 @@ export async function createUser(data: CreateUserPayload): Promise<User> {
   return apiFetch<User>('/users', {
     method: 'POST',
     body: JSON.stringify(data),
+  });
+}
+
+export async function updateUserDepot(userId: string, depotId: string | null): Promise<User> {
+  return apiFetch<User>(`/users/${userId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ depotId }),
   });
 }
 

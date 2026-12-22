@@ -31,6 +31,7 @@ import {
 import { formatDateTime } from '@/lib/utils';
 import { useToast } from '@/context/ToastContext';
 import { DebtEntryTypeBadge, PayoutStatusBadge } from './PayoutStatusBadge';
+import { PayoutVietQrCard } from './PayoutVietQrCard';
 import {
   CancelPayoutDialog,
   FinalizeOffsetDialog,
@@ -310,6 +311,11 @@ export function PayoutDetailView({
               <p className="mt-0.5">{conflictBanner}</p>
             </div>
           </div>
+        )}
+
+        {/* Phase 4: VietQR + SePay Auto-Reconciliation Card */}
+        {mode === 'ADMIN' && payout.status === 'CONFIRMED' && Number(payout.netPayoutAmount) > 0 && (
+          <PayoutVietQrCard payoutId={payout.id} onConfirmed={() => void loadDetail()} />
         )}
 
         {/* Terminal Status Banners */}

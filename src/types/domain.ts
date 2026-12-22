@@ -80,6 +80,7 @@ export interface User {
   phone?: string;
   passwordHash?: string;
   role: UserRole;
+  depotId?: string | null;
   status: UserStatus;
   createdAt: string; // ISO datetime
   updatedAt?: string;
@@ -619,6 +620,7 @@ export interface PublicTrackingData {
   };
   createdAt: string;
   updatedAt: string;
+  estimatedDeliveryAt?: string | null;
   timeline: PublicTrackingTimelineItem[];
 }
 
