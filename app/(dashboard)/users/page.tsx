@@ -7,7 +7,7 @@ import { Plus, Mail, Phone, Shield, UserCheck, Pencil, Truck, Lock, Download } f
 import { DataTable, type ColumnDef } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Modal } from '@/components/common/Modal';
-import { fetchUsers, createUser, updateUserStatus, forgotPassword } from '@/lib/api';
+import { fetchUsers, createUser, updateUserStatus, updateUserDepot, fetchDepots, forgotPassword, type ApiDepot } from '@/lib/api';
 import type { User, UserRole } from '@/types/domain';
 import { useToast } from '@/context/ToastContext';
 import { useApp } from '@/context/AppContext';
@@ -28,12 +28,29 @@ const ROLE_CONFIG: Record<UserRole, { label: string; className: string }> = {
   CUSTOMER:   { label: 'Khách hàng',    className: 'badge bg-sky-100 text-sky-700' },
 };
 
-function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (u: { fullName: string; email: string; phone: string; role: UserRole }) => void }) {
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', role: 'DISPATCHER' as UserRole });
+function InviteUserModal({
+  depots,
+  onClose,
+  onSubmit,
+}: {
+  depots: ApiDepot[];
+  onClose: () => void;
+  onSubmit: (u: { fullName: string; email: string; phone: string; role: UserRole; depotId?: string | null }) => void;
+}) {
+  const [form, setForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    role: 'DISPATCHER' as UserRole,
+    depotId: depots[0]?.id ?? '',
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit({ ...form });
+    onSubmit({
+      ...form,
+      depotId: form.role === 'DISPATCHER' ? form.depotId || null : null,
+    });
   };
 
   return (
@@ -112,6 +129,27 @@ function InviteUserModal({ onClose, onSubmit }: { onClose: () => void; onSubmit:
             ))}
           </div>
         </div>
+        {form.role === 'DISPATCHER' && (
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Hub phụ trách (1 Điều phối viên = 1 Hub) *
+            </label>
+            <select
+              required
+              value={form.depotId}
+              onChange={(e) => setForm((f) => ({ ...f, depotId: e.target.value }))}
+              className="input-base"
+              id="user-depot"
+            >
+              <option value="">-- Chọn Hub phân công --</option>
+              {depots.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </form>
     </Modal>
   );
@@ -121,6 +159,9 @@ function UsersPage() {
   const toast = useToast();
   const { currentUser } = useApp();
   const [users, setUsers] = useState<User[]>([]);
+  const [depots, setDepots] = useState<ApiDepot[]>([]);
+  const [editingHubUser, setEditingHubUser] = useState<User | null>(null);
+  const [selectedHubId, setSelectedHubId] = useState('');
   const [search, setSearch] = useSyncedUrlSearch();
   const debouncedSearch = useDebounce(search, 300);
   const [showInvite, setShowInvite] = useState(false);
@@ -128,12 +169,15 @@ function UsersPage() {
   const [filter, setFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
 
+  const depotMap = useMemo(() => new Map(depots.map((d) => [d.id, d.name])), [depots]);
+
   const loadUsers = React.useCallback(async () => {
     if (currentUser && currentUser.role !== 'ADMIN') return;
     setLoading(true);
     try {
-      const data = await fetchUsers();
+      const [data, depotList] = await Promise.all([fetchUsers(), fetchDepots().catch(() => [])]);
       setUsers(data || []);
+      setDepots(depotList || []);
     } catch (error) {
       console.error('Failed to load users', error);
       toast.error('Lỗi kết nối máy chủ', 'Không thể tải danh sách người dùng. Vui lòng kiểm tra lại backend.');
@@ -226,6 +270,25 @@ function UsersPage() {
         },
       },
       {
+        key: 'depotId',
+        header: 'Hub phân công',
+        render: (v, row) => {
+          const u = row as User;
+          if (u.role !== 'DISPATCHER') {
+            return <span className="text-xs text-slate-400">{u.role === 'ADMIN' ? 'Toàn hệ thống' : '—'}</span>;
+          }
+          const depotId = typeof v === 'string' ? v : null;
+          if (!depotId) {
+            return <span className="badge bg-amber-100 text-amber-800 text-[11px]">Chưa gán Hub</span>;
+          }
+          return (
+            <span className="text-xs font-medium text-slate-700">
+              {depotMap.get(depotId) || depotId}
+            </span>
+          );
+        },
+      },
+      {
         key: 'status',
         header: 'Trạng thái',
         render: (v) => <StatusBadge status={v as 'ACTIVE' | 'INACTIVE'} />,
@@ -237,7 +300,7 @@ function UsersPage() {
         render: (v) => <span className="text-xs text-slate-500 tabular-nums">{formatDateTime(String(v))}</span>,
       },
     ],
-    [],
+    [depotMap],
   );
 
   // Role Guard: Only ADMIN can view and manage users
@@ -339,15 +402,67 @@ function UsersPage() {
             >
               {row.status === 'ACTIVE' ? <Shield size={14} /> : <UserCheck size={14} />}
             </button>
-            <button className="flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors">
+            <button
+              title="Đổi Hub phân công"
+              onClick={() => {
+                setEditingHubUser(row as User);
+                setSelectedHubId((row as User).depotId || depots[0]?.id || '');
+              }}
+              className="flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+            >
               <Pencil size={14} />
             </button>
           </>
         )}
       />
 
+      {editingHubUser && (
+        <Modal
+          isOpen
+          onClose={() => setEditingHubUser(null)}
+          title={`Phân công Hub cho ${editingHubUser.fullName}`}
+          subtitle="Mỗi điều phối viên chỉ được thao tác dữ liệu thuộc 1 Hub duy nhất"
+          size="sm"
+          footer={
+            <>
+              <button onClick={() => setEditingHubUser(null)} className="btn-secondary">Hủy</button>
+              <button
+                className="btn-primary"
+                onClick={async () => {
+                  try {
+                    await updateUserDepot(editingHubUser.id, selectedHubId || null);
+                    setEditingHubUser(null);
+                    void loadUsers();
+                    toast.success('Cập nhật Hub thành công', `Đã phân công Hub cho ${editingHubUser.fullName}.`);
+                  } catch (err) {
+                    toast.error('Lỗi cập nhật Hub', err instanceof Error ? err.message : 'Vui lòng thử lại.');
+                  }
+                }}
+              >
+                Lưu phân công
+              </button>
+            </>
+          }
+        >
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">Hub phụ trách</label>
+            <select
+              value={selectedHubId}
+              onChange={(e) => setSelectedHubId(e.target.value)}
+              className="input-base"
+            >
+              {editingHubUser.role !== 'DISPATCHER' && <option value="">Không gán (Toàn hệ thống)</option>}
+              {depots.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+          </div>
+        </Modal>
+      )}
+
       {showInvite && (
         <InviteUserModal
+          depots={depots}
           onClose={() => setShowInvite(false)}
           onSubmit={async (data) => {
             try {
@@ -358,6 +473,7 @@ function UsersPage() {
                 email: data.email,
                 phone: data.phone,
                 role: data.role,
+                depotId: data.depotId,
                 password: randomTempPassword,
               });
               
