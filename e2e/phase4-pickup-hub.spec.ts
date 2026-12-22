@@ -103,9 +103,9 @@ test.describe.serial('SmartExpress Phase 4 – Internal Pickups & Hub Intake E2E
     const depots = await depotsRes.json();
     hub1Id = depots[0].id;
 
-    // Login real driver Ngo Van Tai via API for Mobile pickup execution simulation
+    // Login real seeded driver (Hub 01) via API for Mobile pickup execution simulation
     const drvLogin = await request.post(`${API_BASE}/auth/login`, {
-      data: { identifier: 'driver01@smartexpress.vn', password: '123456' },
+      data: { identifier: 'driver1@smartexpress.vn', password: '123456' },
     });
     expect(drvLogin.status()).toBe(200);
     const drvBody = await drvLogin.json();
@@ -122,14 +122,14 @@ test.describe.serial('SmartExpress Phase 4 – Internal Pickups & Hub Intake E2E
     await searchInput.fill(orderCode);
     await expect(page.getByText(orderCode)).toBeVisible({ timeout: 10000 });
 
-    // Step A: Click "Duyệt đơn" (CREATED -> CONFIRMED)
-    await page.getByRole('button', { name: /Duyệt đơn/i }).first().click();
+    // Step A: Click "Duyệt đơn" (CREATED -> CONFIRMED) on the exact order row (avoid disabled bulk toolbar button)
+    await page.locator('tr', { hasText: orderCode }).getByRole('button', { name: /Duyệt đơn/i }).click();
     await expect(page.getByText(`Duyệt đơn hàng (${orderCode})`)).toBeVisible();
     await page.getByRole('button', { name: /Xác nhận duyệt/i }).click();
     await expect(page.getByText('Đã xác nhận', { exact: true }).first()).toBeVisible({ timeout: 10000 });
 
-    // Step B: Click "Phân công lấy" (CONFIRMED -> PICKUP_ASSIGNED)
-    await page.getByRole('button', { name: /Phân công lấy/i }).first().click();
+    // Step B: Click "Phân công lấy" (CONFIRMED -> PICKUP_ASSIGNED) on the exact order row
+    await page.locator('tr', { hasText: orderCode }).getByRole('button', { name: /Phân công lấy/i }).click();
     await expect(page.getByText(`Phân công tài xế lấy hàng (${orderCode})`)).toBeVisible();
 
     const modal = page.locator('form').last();
@@ -207,9 +207,10 @@ test.describe.serial('SmartExpress Phase 4 – Internal Pickups & Hub Intake E2E
     await expect(page.getByText(`Xác nhận nhập kho Hub (${orderCode})`)).toBeHidden({ timeout: 10000 });
     await expect(page.locator('td', { hasText: orderCode }).first()).toBeVisible({ timeout: 10000 });
 
-    // Click "Phân loại vào VRP" -> NEW
+    // Click "Phân loại vào VRP" -> select Hub 01 (same as pickup hub) so it enters VRP Pool (NEW) instead of transfer
     await page.locator('tr', { hasText: orderCode }).getByRole('button', { name: /Phân loại vào VRP/i }).click();
     await expect(page.getByText(`Phân loại & Đưa vào VRP (${orderCode})`)).toBeVisible();
+    await page.locator('form').last().locator('select').first().selectOption(hub1Id);
     await page.getByRole('button', { name: /Đưa vào VRP Pool \(NEW\)/i }).click();
 
     // Verify order is now in VRP pool via Backend API
