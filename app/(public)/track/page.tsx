@@ -153,6 +153,57 @@ function PublicTrackContent() {
               </div>
             </div>
 
+            {/* Predicted ETA Banner */}
+            {tracking.status === 'DELIVERED' ? (
+              <div
+                className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-sm"
+                id="public-track-eta-delivered"
+              >
+                <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Clock size={18} />
+                </div>
+                <div>
+                  <p className="font-semibold text-emerald-900">Đơn hàng đã giao thành công</p>
+                  <p className="text-xs text-emerald-700">
+                    Cập nhật hoàn tất lúc {formatDateTimeVi(tracking.updatedAt)}
+                  </p>
+                </div>
+              </div>
+            ) : tracking.estimatedDeliveryAt ? (
+              <div
+                className="p-4 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-3 text-sm"
+                id="public-track-eta-card"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                    <Clock size={18} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-sky-700">
+                      Thời gian giao hàng dự kiến (ETA)
+                    </p>
+                    <p className="text-base font-bold text-slate-900">
+                      {formatDateTimeVi(tracking.estimatedDeliveryAt)}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white border border-sky-200 text-sky-700">
+                  Ước lượng tự động theo tuyến VRP
+                </span>
+              </div>
+            ) : (
+              <div
+                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-600"
+                id="public-track-eta-pending"
+              >
+                <Clock size={15} className="text-slate-400 shrink-0" />
+                <span>
+                  Thời gian giao dự kiến (ETA) sẽ tự động hiển thị ngay khi đơn hàng được điều phối
+                  vào tuyến giao.
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
                 <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1">

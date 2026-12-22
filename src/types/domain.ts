@@ -620,6 +620,7 @@ export interface PublicTrackingData {
   };
   createdAt: string;
   updatedAt: string;
+  estimatedDeliveryAt?: string | null;
   timeline: PublicTrackingTimelineItem[];
 }
 
